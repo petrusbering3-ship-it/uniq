@@ -21,6 +21,7 @@ import (
 	"uniq/internal/memory"
 	"uniq/internal/runner"
 	"uniq/internal/safety"
+	nodesetup "uniq/internal/setup"
 	"uniq/internal/tasks"
 )
 
@@ -34,6 +35,10 @@ type Server struct {
 	Exec    runner.Executor
 	Gates   *safety.Gates
 	Version string
+	// UI is the app page served at "/" (empty = no page).
+	UI []byte
+	// Exe is the running binary, for the MCP command shown in Settings.
+	Exe string
 
 	hub *hub
 }
@@ -81,6 +86,8 @@ func (s *Server) Handler() http.Handler {
 	// tasks
 	m.HandleFunc("/api/tasks", s.tasks)
 	m.HandleFunc("/api/tasks/cancel", s.tasksCancel)
+	m.HandleFunc("/api/setup", s.setupInfo)
+	m.HandleFunc("/", s.page)
 	return s.guard(m)
 }
 
@@ -124,6 +131,11 @@ func (s *Server) guard(next http.Handler) http.Handler {
 				return
 			}
 		}
+		// the page itself is static and public; only the API needs the header and token
+		if !strings.HasPrefix(r.URL.Path, "/api/") {
+			next.ServeHTTP(w, r)
+			return
+		}
 		if r.URL.Path != "/api/health" && r.Header.Get("X-Uniq") == "" {
 			jsonErr(w, http.StatusForbidden, "missing X-Uniq header")
 			return
@@ -140,6 +152,28 @@ func (s *Server) guard(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// page serves the app at "/".
+func (s *Server) page(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path != "/" && r.URL.Path != "/index.html" || len(s.UI) == 0 {
+		http.NotFound(w, r)
+		return
+	}
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("X-Frame-Options", "DENY")
+	w.Write(s.UI)
+}
+
+// setupInfo: the SSH public key and the command for each node (Settings → Setup).
+func (s *Server) setupInfo(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, nodesetup.GetInfo(s.Cfg, s.Exe))
 }
 
 // ---------------------------------------------------------------- helpers

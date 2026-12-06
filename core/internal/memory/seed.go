@@ -42,6 +42,8 @@ var Seed = []SaveRequest{
 	{Kind: Decision, Subject: "uniq", Key: "ui", Value: "Plain HTML/CSS/JS, no framework, also ships as one self-contained HTML file"},
 	{Kind: Decision, Subject: "uniq", Key: "repo", Value: "github.com/petrusbering3-ship-it/uniq (moved out of fable-stuff)"},
 	{Kind: Decision, Subject: "uniq", Key: "safety", Value: "Ask / Auto / Bypass modes. Never-run list always blocks. / and System32 need two yeses in two separate menus, in every mode"},
+	{Kind: Decision, Subject: "uniq", Key: "windows-app", Value: "uniq.exe: tray app with uniq-core inside, opens the UI in an Edge app window, installs itself to %LOCALAPPDATA%\\Programs\\Uniq, ssh key ~/.ssh/uniq_ed25519, MCP uniq-memory",
+		Why: "One double-click on the management laptop instead of a terminal and an HTML file"},
 	{Kind: Decision, Subject: "uniq", Key: "pentest", Value: "Pentest mode only acts on targets the user is authorized to test (per-session scope)"},
 	// preferences
 	{Kind: Preference, Subject: "user", Key: "language", Value: "Answer in the language the user writes in (English or Danish)"},

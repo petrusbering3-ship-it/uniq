@@ -24,23 +24,31 @@ type Executor interface {
 	Run(ctx context.Context, target, command string, onLine func(Line)) (exitCode int, err error)
 }
 
-type Shell struct{}
+// Shell runs commands with the system shell, and on nodes with the system ssh client.
+type Shell struct {
+	// Key is the private key for ssh (the installer makes ~/.ssh/uniq_ed25519). Empty = ssh's defaults.
+	Key string
+}
 
 // argv builds the process to start. Windows' own OpenSSH client handles ssh.
-func argv(target, command string) []string {
+func (s Shell) argv(target, command string) []string {
 	if target == "" || target == "local" {
 		if runtime.GOOS == "windows" {
 			return []string{"powershell", "-NoProfile", "-NonInteractive", "-Command", command}
 		}
 		return []string{"sh", "-c", command}
 	}
-	return []string{"ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "-o", "StrictHostKeyChecking=accept-new",
-		target, "--", command}
+	a := []string{"ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "-o", "StrictHostKeyChecking=accept-new"}
+	if s.Key != "" {
+		a = append(a, "-i", s.Key, "-o", "IdentitiesOnly=yes")
+	}
+	return append(a, target, "--", command)
 }
 
-func (Shell) Run(ctx context.Context, target, command string, onLine func(Line)) (int, error) {
-	a := argv(target, command)
+func (s Shell) Run(ctx context.Context, target, command string, onLine func(Line)) (int, error) {
+	a := s.argv(target, command)
 	cmd := exec.CommandContext(ctx, a[0], a[1:]...)
+	HideWindow(cmd)
 	stdout, _ := cmd.StdoutPipe()
 	stderr, _ := cmd.StderrPipe()
 	if err := cmd.Start(); err != nil {

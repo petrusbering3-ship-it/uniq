@@ -1267,8 +1267,36 @@
     } });
     g.appendChild(settingRow('Connection', 'uniq-core runs the real model, real commands and the shared memory. Without it Uniq runs as a demo.', stat));
     g.appendChild(el('div', { class: 'core-form' }, [urlIn, tokIn, btn]));
-    if (!Core.online) g.appendChild(el('p', { class: 'hint', html: 'Start it on this laptop with <code>uniq-core serve</code>, then press Connect. Try it without the cluster: <code>fakellama</code> stands in for the model.' }));
+    if (!Core.online) g.appendChild(el('p', { class: 'hint', html: 'Double-click <code>uniq.exe</code> on this laptop (it installs itself and sits in the tray), or run <code>uniq-core serve</code>. Try it without the cluster: <code>fakellama</code> stands in for the model.' }));
     return g;
+  }
+
+  // ---- settings: setup (the key the nodes trust and the command for each node) ----
+  function setupGroup() {
+    var g = group('Setup');
+    g.id = 'setup-group';
+    g.appendChild(el('p', { class: 'hint', text: 'Loading…' }));
+    Core.get('/api/setup').then(function (r) {
+      clear(g); g.appendChild(el('h2', { text: 'Setup' }));
+      if (!r.ok || !r.data) { g.appendChild(el('p', { class: 'hint', text: 'Could not read the setup: ' + ((r.data && r.data.error) || r.status) })); return; }
+      var d = r.data;
+      var mcp = d.mcp || {};
+      g.appendChild(settingRow('Claude Code memory', mcp.registered ? 'Every Claude Code project reads and writes the shared memory (uniq-memory).' : (mcp.message || 'Not registered yet. Run this once:'),
+        el('span', { class: 'badge' + (mcp.registered ? ' on' : ''), text: mcp.registered ? 'connected' : 'not set up' })));
+      if (!mcp.registered && mcp.command) g.appendChild(copyLine(mcp.command));
+      g.appendChild(settingRow('SSH key', d.publicKey ? 'Nodes let uniq-core in with this key (' + d.keyPath + ').' : 'No key yet. Install Uniq (double-click uniq.exe) to make one.',
+        el('span', { class: 'badge' + (d.publicKey ? ' on' : ''), text: d.publicKey ? 'ed25519' : 'missing' })));
+      if (d.publicKey) g.appendChild(copyLine(d.publicKey));
+      if ((d.nodes || []).length) {
+        g.appendChild(el('p', { class: 'hint', text: 'On each node, as root on a fresh Debian minimal (IPs come from uniq.json, tray → Edit settings):' }));
+        d.nodes.forEach(function (n) { g.appendChild(copyLine(n.command, n.name)); });
+      }
+    });
+    return g;
+  }
+  function copyLine(text, label) {
+    var b = el('button', { class: 'btn sm', text: 'Copy', onclick: function () { copyText(text); toast('Copied'); } });
+    return el('div', { class: 'copy-line' }, [label ? el('b', { text: label }) : null, el('code', { text: text }), b].filter(Boolean));
   }
 
   // ---- settings: cluster (real when connected, simulated otherwise) ----
@@ -1338,6 +1366,7 @@
     inner.appendChild(el('h1', { class: 'page-title', text: 'Settings' }));
 
     inner.appendChild(coreGroup());
+    if (Core.online) inner.appendChild(setupGroup());
     inner.appendChild(clusterGroup());
 
     // safety
@@ -1450,7 +1479,7 @@
     sb.appendChild(el('button', { class: 'sb-btn', 'aria-label': 'Change mode', html: 'mode: <span class="mode-chip">' + cap(state.mode) + '</span>', onclick: function () { location.hash = '#/settings'; } }));
     var am = activeModel();
     sb.appendChild(el('span', { class: 'hide-sm', text: am.name + (am.note ? ' (' + am.note + ')' : '') }));
-    sb.appendChild(el('span', { style: 'color:var(--faint)', text: 'v0.6.0' }));
+    sb.appendChild(el('span', { style: 'color:var(--faint)', text: 'v0.7.0' }));
   }
 
   function renderNav() {
@@ -1713,7 +1742,13 @@
         }
       }
     });
-    Core.start(state.settings.coreUrl, state.settings.coreToken);
+    Core.start(coreUrl(), state.settings.coreToken);
+  }
+  // Served by uniq-core itself (Uniq.exe opens http://127.0.0.1:7777/): talk to where the page came from.
+  function coreUrl() {
+    var u = state.settings.coreUrl;
+    if (/^https?:$/.test(location.protocol) && (!u || u === 'http://127.0.0.1:7777')) return location.origin;
+    return u;
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
 

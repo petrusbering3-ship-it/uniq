@@ -37,6 +37,10 @@ const out = path.join(DIR, 'uniq-standalone.html');
 fs.writeFileSync(out, html);
 const kb = (fs.statSync(out).size / 1024).toFixed(0);
 console.log('Wrote uniq-standalone.html (' + kb + ' KB) — ' + scripts.length + ' scripts + css + fonts inlined');
+// the same page is built into uniq-core / Uniq.exe, which serve it at http://127.0.0.1:7777/
+fs.mkdirSync(path.join(DIR, 'core', 'internal', 'webui'), { recursive: true });
+fs.writeFileSync(path.join(DIR, 'core', 'internal', 'webui', 'index.html'), html);
+console.log('Wrote core/internal/webui/index.html');
 // sanity: no leftover external refs
 const leftover = (html.match(/(href|src)="(css|js|assets)\//g) || []);
 if (leftover.length) { console.error('WARNING: leftover external refs:', leftover); process.exit(1); }

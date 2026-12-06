@@ -74,6 +74,8 @@ type Config struct {
 	SystemPrompt string `json:"systemPrompt,omitempty"`
 	// CommandTimeout caps one command run.
 	CommandTimeout Duration `json:"commandTimeout"`
+	// SSHKey is the private key used for commands on nodes. The installer sets it.
+	SSHKey string `json:"sshKey,omitempty"`
 	// Project name used when uniq-core itself writes to memory.
 	Project string `json:"project"`
 }

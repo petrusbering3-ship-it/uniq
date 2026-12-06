@@ -19,11 +19,29 @@ app (HTML)  ──HTTP──>  uniq-core (Go, on mgmt)  ──HTTP──>  llama
 
 | Path | What it is |
 |---|---|
-| `uniq-standalone.html` | The app as one file. Double-click to open it. |
+| `uniq.exe` | The Windows app (from `./core/build.sh`, in `dist/`). Tray icon, uniq-core built in, installs itself. |
+| `uniq-standalone.html` | The app as one file. Double-click to open it (demo mode unless uniq-core runs). |
 | `index.html`, `js/`, `css/`, `assets/` | The app's source. `node build-standalone.js` rebuilds the single file. |
 | `core/` | uniq-core, the Go backend. See below. |
 | `nodes/setup-node.sh` | Turns a fresh Debian minimal into a cluster node with one command. |
 | `tests/` | App tests (`node --test tests/*.test.js`). The Go tests are under `core/`. |
+
+## The Windows app
+
+Double-click `uniq.exe` on the management laptop and answer **Yes** to install. The installer:
+
+- copies it to `%LOCALAPPDATA%\Programs\Uniq`, adds a Start Menu entry, starts it with Windows and lists it in Settings → Apps (uninstall from there)
+- makes `~\.ssh\uniq_ed25519`, the key the nodes trust, and points uniq-core at it
+- registers the shared memory with Claude Code (`claude mcp add --scope user uniq-memory -- uniq.exe mcp`)
+- seeds memory and records the install in it
+
+After that Uniq lives in the tray and runs uniq-core inside it:
+
+- Left-click the icon to open the app in its own window (Edge app mode).
+- The menu has the model (Automatic / big / small), Wake for each node with a MAC, Start with Windows, Edit settings (`%APPDATA%\uniq\uniq.json`), Open data folder and Restart.
+- Settings → **Setup** in the app shows your public key and the one command to run on each node.
+
+`uniq.exe` also takes every uniq-core command (`uniq.exe mem context`, `uniq.exe mcp`). Use `--portable` to run it without installing.
 
 ## uniq-core
 

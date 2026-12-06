@@ -1,0 +1,182 @@
+package main
+
+import (
+	"context"
+	_ "embed"
+	"log"
+	"os"
+	"runtime"
+	"sync"
+
+	"fyne.io/systray"
+
+	"uniq/internal/cli"
+	"uniq/internal/cluster"
+)
+
+//go:embed assets/icon.ico
+var iconICO []byte
+
+//go:embed assets/tray.png
+var iconPNG []byte
+
+type trayUI struct {
+	core    *cli.Core
+	page    string
+	cfgPath string
+	dataDir string
+	stop    func()
+
+	mu                    sync.Mutex
+	ready_                bool
+	status, auto, big, sm *systray.MenuItem
+}
+
+func (t *trayUI) ready() {
+	if runtime.GOOS == "windows" {
+		systray.SetIcon(iconICO)
+	} else {
+		systray.SetIcon(iconPNG)
+	}
+	systray.SetTooltip("Uniq")
+	systray.SetOnTapped(func() { openWindow(t.page) }) // left click opens, right click shows the menu
+
+	cfg := t.core.Cfg
+	open := systray.AddMenuItem("Open Uniq", "Open the app window")
+	status := systray.AddMenuItem("Checking the cluster…", "")
+	status.Disable()
+	systray.AddSeparator()
+
+	model := systray.AddMenuItem("Model", "Which model runs")
+	auto := model.AddSubMenuItemCheckbox("Automatic", "Big model when the pc is free, small when it is gaming", true)
+	big := model.AddSubMenuItemCheckbox(cfg.Big.Name, "Always the big model", false)
+	small := model.AddSubMenuItemCheckbox(cfg.Small.Name, "Always the small model", false)
+	on(auto, func() { t.setModel("") })
+	on(big, func() { t.setModel(cfg.Big.Profile) })
+	on(small, func() { t.setModel(cfg.Small.Profile) })
+
+	wakeable := 0
+	for _, n := range cfg.Nodes {
+		if n.MAC == "" {
+			continue
+		}
+		wakeable++
+		name := n.Name
+		on(systray.AddMenuItem("Wake "+name, "Send a Wake-on-LAN packet"), func() {
+			if err := t.core.Cluster.Wake(name); err != nil {
+				log.Printf("wake %s: %v", name, err)
+			}
+		})
+	}
+	if wakeable == 0 {
+		w := systray.AddMenuItem("Wake: add MAC addresses in uniq.json", "")
+		w.Disable()
+	}
+	systray.AddSeparator()
+
+	if supportsAutostart {
+		start := systray.AddMenuItemCheckbox("Start with Windows", "", platform{}.Autostart())
+		on(start, func() {
+			want := !start.Checked()
+			if err := (platform{}).SetAutostart(exe(), want); err != nil {
+				log.Printf("autostart: %v", err)
+				return
+			}
+			if want {
+				start.Check()
+			} else {
+				start.Uncheck()
+			}
+		})
+	}
+	on(systray.AddMenuItem("Edit settings (uniq.json)", "Nodes, IPs, MAC addresses, ssh users"), func() { openPath(t.cfgPath) })
+	on(systray.AddMenuItem("Open data folder", "Memory, chats, tasks, log"), func() { openPath(t.dataDir) })
+	on(systray.AddMenuItem("Restart", "Reload uniq.json"), t.restart)
+	systray.AddSeparator()
+	on(systray.AddMenuItem("Quit Uniq", ""), systray.Quit)
+	on(open, func() { openWindow(t.page) })
+
+	t.mu.Lock()
+	t.status, t.auto, t.big, t.sm = status, auto, big, small
+	t.ready_ = true
+	t.mu.Unlock()
+	t.cluster(t.core.Cluster.Status())
+}
+
+// on runs fn for every click on item.
+func on(item *systray.MenuItem, fn func()) {
+	go func() {
+		for range item.ClickedCh {
+			fn()
+		}
+	}()
+}
+
+func (t *trayUI) setModel(profile string) {
+	c := t.core.Cluster
+	if err := c.SetManual(profile); err != nil {
+		log.Printf("model: %v", err)
+		return
+	}
+	if profile == "" {
+		c.SetAuto(true)
+	}
+	t.cluster(c.Status())
+	go c.Tick(context.Background())
+}
+
+// cluster updates the menu from a cluster status. Called by the controller.
+func (t *trayUI) cluster(s cluster.Status) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if !t.ready_ {
+		return
+	}
+	text := StatusLine(s)
+	t.status.SetTitle(text)
+	systray.SetTooltip("Uniq · " + text)
+	check(t.auto, s.Manual == "")
+	check(t.big, s.Manual == t.core.Cfg.Big.Profile)
+	check(t.sm, s.Manual == t.core.Cfg.Small.Profile)
+}
+
+// StatusLine is the one line the tray shows about the cluster.
+func StatusLine(s cluster.Status) string {
+	var text string
+	switch {
+	case s.Switching:
+		text = "Switching model…"
+	case s.Checked.IsZero():
+		text = "Checking the cluster…"
+	case !s.LlamaOK:
+		text = "Model server not answering"
+	case s.Model != "":
+		text = "Model: " + s.Model
+	default:
+		text = "No model loaded"
+	}
+	if s.PCInWin {
+		text += " · pc in Windows"
+	}
+	return text
+}
+
+func check(m *systray.MenuItem, on bool) {
+	if on {
+		m.Check()
+	} else {
+		m.Uncheck()
+	}
+}
+
+// restart reloads uniq.json: stop serving, start a fresh copy, leave.
+func (t *trayUI) restart() {
+	t.stop()
+	if err := startDetached(exe(), "--background"); err != nil {
+		log.Printf("restart: %v", err)
+		return
+	}
+	t.stop = func() {}
+	systray.Quit()
+	os.Exit(0)
+}
