@@ -308,6 +308,12 @@ func (s *Server) checkAll(w http.ResponseWriter, r *http.Request) {
 	if s.Phone != nil {
 		d.Remote = s.Phone.Info().Remote
 	}
+	if s.Cluster != nil {
+		for _, m := range s.Cluster.Status().Models {
+			d.Speeds = append(d.Speeds, check.Speed{Name: m.Name, TPS: m.TPS, Measured: m.Measured})
+		}
+		d.SpeedTest = s.speedTest
+	}
 	res := check.Run(r.Context(), s.Cfg, d)
 	bad := 0
 	for _, x := range res {
@@ -316,6 +322,33 @@ func (s *Server) checkAll(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, 200, map[string]any{"results": res, "problems": bad})
+}
+
+// speedTest has the loaded model write about 40 tokens and records the speed.
+func (s *Server) speedTest(ctx context.Context) (string, float64, string, error) {
+	st := s.Cluster.Status()
+	switch {
+	case s.Cluster.Active():
+		return "", 0, "an answer is being written", nil
+	case st.Switching:
+		return "", 0, "switching model", nil
+	case !st.LlamaOK || st.Profile == "":
+		return "", 0, "no model loaded (" + st.LlamaMsg + ")", nil
+	}
+	done := s.Cluster.Busy() // keeps a model switch from starting mid-test
+	defer done()
+	ctx, cancel := context.WithTimeout(ctx, 75*time.Second)
+	defer cancel()
+	msgs := []llm.Message{{Role: "user", Content: "Count from 1 to 40 in words, separated by commas. Nothing else."}}
+	usage, err := s.LLM.Stream(ctx, llm.Request{Messages: msgs, MaxTokens: 48}, func(llm.Chunk) {})
+	if err != nil {
+		return st.Model, 0, "", err
+	}
+	if usage.TokensPerSecond <= 0 {
+		return st.Model, 0, "", fmt.Errorf("the model server reported no speed")
+	}
+	s.Cluster.RecordSpeed(st.Profile, usage.TokensPerSecond)
+	return st.Model, usage.TokensPerSecond, "", nil
 }
 
 // ---------------------------------------------------------------- helpers

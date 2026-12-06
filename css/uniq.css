@@ -579,3 +579,4 @@ textarea.text-in { resize: vertical; min-height: 64px; font-family: var(--font-m
 .check-row.ok .check-mark { color: #4ade80; }
 .check-row.bad .check-mark { color: #f87171; }
 .check-fix { margin: 4px 0 0; font-size: 13px; }
+.check-row.info .check-mark { color: var(--muted); }

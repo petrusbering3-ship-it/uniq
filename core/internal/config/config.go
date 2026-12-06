@@ -155,6 +155,10 @@ func Load(path string) (*Config, error) {
 			if err := json.Unmarshal(b, c); err != nil {
 				return nil, fmt.Errorf("%s: %w", path, err)
 			}
+			if _, ok := probe["extra"]; !ok {
+				// built-in extras whose nodes this setup does not have are left out
+				c.Extra = c.extrasThatFit()
+			}
 		}
 	}
 	if c.DataDir == "" {
@@ -215,6 +219,20 @@ func (c *Config) Node(name string) *Node {
 		}
 	}
 	return nil
+}
+
+func (c *Config) extrasThatFit() []Model {
+	var out []Model
+	for _, m := range c.Extra {
+		ok := true
+		for _, n := range m.Needs {
+			ok = ok && c.Node(n) != nil
+		}
+		if ok {
+			out = append(out, m)
+		}
+	}
+	return out
 }
 
 var profileRe = regexp.MustCompile(`^[a-z0-9-]+$`)

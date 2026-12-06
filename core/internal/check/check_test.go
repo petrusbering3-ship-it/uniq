@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"uniq/internal/config"
 	"uniq/internal/runner"
@@ -84,5 +85,36 @@ func TestOKHasNoFix(t *testing.T) {
 		if r.OK && (r.Detail != "" || r.Fix != "") {
 			t.Fatalf("%+v", r)
 		}
+	}
+}
+
+func TestSpeedAndDelay(t *testing.T) {
+	cfg := &config.Config{Nodes: []config.Node{{Name: "box", Host: "box.local", RPCPorts: []int{1}}}}
+	n := 0
+	d := Deps{
+		Lookup: func(context.Context, string) error { return nil },
+		Dial:   func(context.Context, string) bool { return true },
+		Ping: func(context.Context, string) (time.Duration, bool) {
+			n++
+			return time.Duration(n) * 2 * time.Millisecond, true // 2,4,6,8,10 ms: middle 6
+		},
+		SpeedTest: func(context.Context) (string, float64, string, error) { return "Gemma", 20, "", nil },
+		Speeds:    []Speed{{Name: "Gemma", TPS: 20, Measured: time.Now()}, {Name: "Qwen 27B"}},
+	}
+	got := map[string]Result{}
+	for _, r := range Run(context.Background(), cfg, d) {
+		got[r.What] = r
+		if r.Info && !r.OK {
+			t.Fatalf("info rows never count as problems: %+v", r)
+		}
+	}
+	if r := got["network delay"]; !strings.HasPrefix(r.Detail, "6.0 ms: looks like Wi-Fi") {
+		t.Fatalf("delay: %+v", r)
+	}
+	if r := got["Gemma, right now"]; r.Detail != "15 words/s (20.0 tokens/s)" {
+		t.Fatalf("speed: %+v", r)
+	}
+	if r := got["Qwen 27B"]; !strings.Contains(r.Detail, "not used yet") {
+		t.Fatalf("unused: %+v", r)
 	}
 }

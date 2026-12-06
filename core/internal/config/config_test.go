@@ -32,3 +32,21 @@ func TestOpenListenNeedsToken(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestBuiltInExtrasFollowNodes(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "uniq.json")
+	os.WriteFile(p, []byte(`{"nodes":[{"name":"box","host":"box.local"}],"head":"box",
+		"big":{"name":"B","profile":"big","needs":["box"]},"small":{"name":"S","profile":"small","needs":["box"]}}`), 0o644)
+	c, err := Load(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(c.Extra) != 0 {
+		t.Fatalf("extras that need missing nodes should be left out: %+v", c.Extra)
+	}
+	d, err := Load(filepath.Join(dir, "none.json"))
+	if err != nil || d.Model("gemma") == nil || d.Model("fast") == nil {
+		t.Fatalf("defaults keep the extras: %v", err)
+	}
+}

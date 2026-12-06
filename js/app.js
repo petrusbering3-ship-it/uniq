@@ -1276,10 +1276,10 @@
     var g = group('Check');
     var out = el('div', { class: 'check-list' });
     var btn = el('button', { class: 'btn primary', text: 'Check everything' });
-    g.appendChild(settingRow('Check setup', 'Tests every machine: found on the network, SSH login, model workers, model server, phone access.', btn));
+    g.appendChild(settingRow('Check setup', 'Tests every machine (found, SSH, model workers, model server, phone access) and measures network delay and model speed.', btn));
     g.appendChild(out);
     btn.onclick = function () {
-      btn.disabled = true; btn.textContent = 'Checking…';
+      btn.disabled = true; btn.textContent = 'Checking… (up to a minute)';
       clear(out);
       Core.post('/api/check').then(function (r) {
         btn.disabled = false; btn.textContent = 'Check again';
@@ -1290,8 +1290,8 @@
           text: r.data.problems ? r.data.problems + ' thing' + (r.data.problems === 1 ? '' : 's') + ' to fix' : 'Everything works' }));
         res.forEach(function (x) {
           if (x.machine !== last) { out.appendChild(el('h3', { class: 'check-machine', text: x.machine })); last = x.machine; }
-          var row = el('div', { class: 'check-row ' + (x.ok ? 'ok' : 'bad') }, [
-            el('span', { class: 'check-mark', text: x.ok ? '✓' : '✗' }),
+          var row = el('div', { class: 'check-row ' + (x.info ? 'info' : x.ok ? 'ok' : 'bad') }, [
+            el('span', { class: 'check-mark', text: x.info ? '•' : x.ok ? '✓' : '✗' }),
             el('div', {}, [el('b', { text: x.what }), x.detail ? el('small', { text: x.detail }) : null, x.fix ? el('p', { class: 'check-fix', text: x.fix }) : null].filter(Boolean))
           ]);
           out.appendChild(row);
