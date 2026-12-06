@@ -43,7 +43,7 @@ func (f *fakeExec) switches() []string {
 	defer f.mu.Unlock()
 	var s []string
 	for _, r := range f.ran {
-		if strings.Contains(r, "systemctl restart") {
+		if strings.Contains(r, "uniq-switch") {
 			s = append(s, r)
 		}
 	}
@@ -106,7 +106,7 @@ func TestAutoSwitchFollowsThePC(t *testing.T) {
 	if c.Status().Profile != "small" {
 		t.Fatal("pc gone twice: should be small")
 	}
-	if got := ex.switches(); len(got) != 3 || !strings.Contains(got[0], "uniq@192.168.1.11: sudo systemctl restart uniq-llama@small") {
+	if got := ex.switches(); len(got) != 3 || !strings.Contains(got[0], "uniq@192.168.1.11: sudo /usr/local/bin/uniq-switch small") {
 		t.Fatalf("switch commands: %v", got)
 	}
 	if !infos["box"] || !infos["pc"] {

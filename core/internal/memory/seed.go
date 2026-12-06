@@ -30,7 +30,8 @@ var Seed = []SaveRequest{
 	{Kind: Todo, Subject: "network", Key: "router-ports", Value: "Number of free Ethernet ports on the router is unknown"},
 	// cluster + model
 	{Kind: Decision, Subject: "cluster", Key: "engine", Value: "llama.cpp RPC: llama-server on the box, rpc-server on every node, layers split across them"},
-	{Kind: Decision, Subject: "cluster", Key: "big-model", Value: "huihui-ai/Huihui-Qwen3.8-27B-abliterated-GGUF, Q4_K_M (~17 GB), English"},
+	{Kind: Decision, Subject: "cluster", Key: "big-model", Value: "huihui-ai/Huihui-Qwen3.8-27B-abliterated-GGUF, file ...-Q4_K.gguf (16.8 GB; the repo has no file named Q4_K_M), English"},
+	{Kind: Decision, Subject: "cluster", Key: "small-model", Value: "Qwen/Qwen3-8B-GGUF, Qwen3-8B-Q4_K_M.gguf (5 GB), on box + laptop while the PC is in Windows"},
 	{Kind: Decision, Subject: "cluster", Key: "auto-switch", Value: "Big model when the PC is in Debian and free; small model on box + laptop when the PC is in Windows",
 		Why: "So the PC can still be used for games and YouTube"},
 	{Kind: Decision, Subject: "cluster", Key: "swap", Value: "3 GB swap file per node as a last resort only"},

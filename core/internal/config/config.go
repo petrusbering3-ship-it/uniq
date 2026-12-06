@@ -93,7 +93,7 @@ func Default() *Config {
 		AutoSwitch:     true,
 		CheckEvery:     Duration{10 * time.Second},
 		UpChecks:       3,
-		SwitchCommand:  "sudo systemctl restart uniq-llama@{profile}",
+		SwitchCommand:  "sudo /usr/local/bin/uniq-switch {profile}",
 		CommandTimeout: Duration{10 * time.Minute},
 		Project:        "uniq",
 	}
