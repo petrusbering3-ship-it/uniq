@@ -20,9 +20,15 @@
 set -euo pipefail
 
 NAME="" GPU=0 HEAD=0 DUAL=0 MGMT_KEY="" LAN="" LLAMA_REF="master" SWAP_GB=3 PEERS=""
-BIG_MODEL="-hfr huihui-ai/Huihui-Qwen3.8-27B-abliterated-GGUF -hff Huihui-Qwen3.8-27B-abliterated-Q4_K.gguf"  # 16.8 GB
-SMALL_MODEL="-hfr Qwen/Qwen3-8B-GGUF -hff Qwen3-8B-Q4_K_M.gguf"  # 5 GB
-FAST_MODEL="-hfr huihui-ai/Huihui-Qwen3.8-27B-abliterated-GGUF -hff Huihui-Qwen3.8-27B-abliterated-GSQ-RCO-IQ3_S-mtp.gguf"  # 12.1 GB, with MTP head
+# profile|Hugging Face repo|file|extra llama-server flags. The box downloads them
+# all during setup (uniq-models.service), small first, so switching never waits.
+#   small  Qwen3 8B, 5.0 GB         big   Qwen3.8 27B abliterated, 16.8 GB
+#   gemma  Gemma 4 26B-A4B abliterated (mixture of experts: fast), 16.8 GB
+#   fast   Qwen3.8 27B abliterated IQ3_S with MTP draft head, 12.1 GB
+MODELS="small|Qwen/Qwen3-8B-GGUF|Qwen3-8B-Q4_K_M.gguf|--spec-default
+big|huihui-ai/Huihui-Qwen3.8-27B-abliterated-GGUF|Huihui-Qwen3.8-27B-abliterated-Q4_K.gguf|--spec-default
+gemma|mradermacher/Huihui-gemma-4-26B-A4B-it-abliterated-i1-GGUF|Huihui-gemma-4-26B-A4B-it-abliterated.i1-Q4_K_M.gguf|--spec-default
+fast|huihui-ai/Huihui-Qwen3.8-27B-abliterated-GGUF|Huihui-Qwen3.8-27B-abliterated-GSQ-RCO-IQ3_S-mtp.gguf|--spec-type draft-mtp"
 
 usage() { sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; cat <<EOF
 
@@ -213,27 +219,104 @@ if [ "$HEAD" = 1 ]; then
     echo "${out#,},127.0.0.1:50052"
   }
   [ -n "$PEERS" ] || note "no --peers given: edit RPC= in /etc/uniq/model-*.env by hand"
-  write_profile() { # name model rpc [extra]
+  write_profile() { # name repo file rpc [extra]
     local f="/etc/uniq/model-$1.env"
     if [ -f "$f" ] && ! grep -q '^# managed by setup-node.sh' "$f"; then
       ok "$f was edited by hand, left alone"; return
     fi
     cat > "$f" <<EOF
 # managed by setup-node.sh (delete this line to keep your own edits)
-MODEL_ARGS=$2
-RPC=$3
+MODEL_FILE=$3
+MODEL_URL=https://huggingface.co/$2/resolve/main/$3
+MODEL_ARGS=-m /var/lib/uniq/models/$3
+RPC=$4
 NGL=99
 CTX=16384
-EXTRA=--jinja --cache-type-k q8_0 --cache-type-v q8_0 --flash-attn on ${4:-}
+EXTRA=--jinja --cache-type-k q8_0 --cache-type-v q8_0 --flash-attn on ${5:-}
 EOF
-    ok "profile $1 -> $f"
+    ok "profile $1 -> $3"
   }
   # --spec-default: speculative decoding from text already in the chat (no extra model)
-  write_profile big "$BIG_MODEL" "$(rpc_for 'pc laptop')" "--spec-default"
-  write_profile small "$SMALL_MODEL" "$(rpc_for 'laptop')" "--spec-default"
-  # fast: a smaller quant of the same model with its own draft head (MTP), often 1.5-2x
-  # faster, slightly lower quality. Use it with "big": {"profile": "fast", "sizeGB": 12.1} in uniq.json.
-  write_profile fast "$FAST_MODEL" "$(rpc_for 'pc laptop')" "--spec-type draft-mtp"
+  echo "$MODELS" | while IFS='|' read -r prof repo file extra; do
+    if [ "$prof" = small ]; then peers=laptop; else peers="pc laptop"; fi
+    write_profile "$prof" "$repo" "$file" "$(rpc_for "$peers")" "$extra"
+  done
+  # downloads model files: resumes, one download per file, checks size and free disk
+  cat > /usr/local/bin/uniq-fetch-model <<'EOF'
+#!/bin/sh
+# uniq-fetch-model <profile> | --all | --status
+set -e
+DIR=/var/lib/uniq/models
+field() { sed -n "s/^$2=//p" "/etc/uniq/model-$1.env" 2>/dev/null; }
+size_of() { curl -sfIL "$1" | tr -d '\r' | awk 'tolower($1)=="content-length:"{n=$2} END{print n}'; }
+fetch() {
+  [ -f "/etc/uniq/model-$1.env" ] || { echo "no profile $1" >&2; return 1; }
+  URL=$(field "$1" MODEL_URL); FILE=$(field "$1" MODEL_FILE)
+  [ -n "$URL" ] && [ -n "$FILE" ] || return 0  # a hand-made profile: nothing to fetch
+  [ -s "$DIR/$FILE" ] && return 0
+  exec 9>"$DIR/.$FILE.lock"; flock 9            # another download of it: wait for that
+  [ -s "$DIR/$FILE" ] && return 0
+  SIZE=$(size_of "$URL" || true)
+  PART="$DIR/$FILE.part"; HAVE=$(stat -c %s "$PART" 2>/dev/null || echo 0)
+  if [ -n "$SIZE" ]; then
+    FREE=$(df --output=avail -B1 "$DIR" | tail -1)
+    if [ $((SIZE - HAVE)) -gt $((FREE - 2000000000)) ]; then
+      echo "not enough disk for $FILE: needs $(( (SIZE - HAVE) / 1000000000 )) GB, $(( FREE / 1000000000 )) GB free" >&2
+      return 1
+    fi
+  fi
+  if [ -z "$SIZE" ] || [ "$HAVE" != "$SIZE" ]; then
+    echo "downloading $FILE"
+    curl -fsSL --retry 5 --retry-delay 10 -C - -o "$PART" "$URL" || { echo "download of $FILE failed, will resume" >&2; return 1; }
+  fi
+  if [ -n "$SIZE" ] && [ "$(stat -c %s "$PART")" != "$SIZE" ]; then
+    echo "$FILE is incomplete, will resume" >&2
+    return 1
+  fi
+  mv "$PART" "$DIR/$FILE"
+  echo "ready: $FILE"
+}
+profiles() { for f in /etc/uniq/model-*.env; do [ -f "$f" ] || continue; p=$(basename "$f" .env); echo "${p#model-}"; done; }
+case "${1:-}" in
+  --all)
+    rc=0 seen=" "
+    for p in small big gemma fast $(profiles); do  # small first: it is what the box starts with
+      case "$seen" in *" $p "*) continue ;; esac
+      seen="$seen$p "
+      [ -f "/etc/uniq/model-$p.env" ] || continue
+      fetch "$p" || rc=1
+    done
+    exit $rc ;;
+  --status)
+    for p in $(profiles); do
+      FILE=$(field "$p" MODEL_FILE)
+      [ -n "$FILE" ] || continue
+      if [ -s "$DIR/$FILE" ]; then echo "$p ready"
+      elif [ -f "$DIR/$FILE.part" ]; then echo "$p downloading, $(( $(stat -c %s "$DIR/$FILE.part") / 1000000000 )) GB so far"
+      else echo "$p waiting"; fi
+    done ;;
+  ""|-*) echo "usage: uniq-fetch-model <profile> | --all | --status" >&2; exit 2 ;;
+  *) fetch "$1" ;;
+esac
+EOF
+  chmod 755 /usr/local/bin/uniq-fetch-model
+  cat > /etc/systemd/system/uniq-models.service <<'EOF'
+[Unit]
+Description=Uniq: download every model profile (resumes after a reboot)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=uniq
+ExecStart=/usr/local/bin/uniq-fetch-model --all
+Nice=10
+Restart=on-failure
+RestartSec=120
+
+[Install]
+WantedBy=multi-user.target
+EOF
   cat > /etc/systemd/system/uniq-llama@.service <<'EOF'
 [Unit]
 Description=Uniq llama-server, profile %i
@@ -247,6 +330,8 @@ EnvironmentFile=/etc/uniq/model-%i.env
 EnvironmentFile=-/etc/uniq/split-%i.env
 Environment=LLAMA_CACHE=/var/lib/uniq/models
 ExecStartPre=+/bin/sh -c 'echo %i > /var/lib/uniq/active-profile'
+# the file is normally there already (uniq-models.service); if not, get it first
+ExecStartPre=/usr/local/bin/uniq-fetch-model %i
 ExecStart=/bin/sh -c 'exec /usr/local/bin/llama-server $MODEL_ARGS $${RPC:+--rpc $RPC} $${TS:+--tensor-split $TS} -ngl $NGL -c $CTX --host 0.0.0.0 --port 8080 $EXTRA'
 Restart=on-failure
 RestartSec=5
@@ -290,7 +375,8 @@ for f in /etc/uniq/model-*.env; do
   [ "$n" = "$P" ] || systemctl disable -q "uniq-llama@$n" 2>/dev/null || true
 done
 systemctl enable -q "uniq-llama@$P"
-systemctl restart "uniq-llama@$P"
+# --no-block: the first start may still be downloading; uniq-core watches the result
+systemctl restart --no-block "uniq-llama@$P"
 echo "loading $P"
 EOF
   chmod 755 /usr/local/bin/uniq-switch
@@ -298,6 +384,9 @@ EOF
   chmod 440 /etc/sudoers.d/uniq
   visudo -cq
   systemctl daemon-reload
+  systemctl enable -q uniq-models
+  systemctl start --no-block uniq-models
+  ok "downloading every model in the background (uniq-fetch-model --status shows how far)"
   # boot with the small model; uniq-core moves to big once the pc is up
   [ -f /var/lib/uniq/active-profile ] || /usr/local/bin/uniq-switch small >/dev/null || note "small profile did not start yet (model downloads on first start)"
   ok "uniq-switch installed; uniq may run only that with sudo"

@@ -1440,12 +1440,16 @@
     var status = c.switching ? 'switching…' : c.waiting ? c.waiting : c.lastError ? 'error: ' + c.lastError : c.llamaOk ? 'answering' : (c.llamaMsg || 'not loaded');
     g1.appendChild(settingRow('Model in use', status, el('span', { class: 'badge on', id: 'active-model', text: c.model || 'none' })));
     var sel = el('select', { 'aria-label': 'Which model' });
-    [['', 'Automatic (follows the PC)'], ['big', 'Always the big model'], ['small', 'Always the small model']].forEach(function (o) { sel.appendChild(el('option', { value: o[0], text: o[1], selected: (c.manual || '') === o[0] ? '' : null })); });
+    var choices = [['', 'Automatic (follows the PC)']];
+    (c.models || [{ profile: 'big', name: 'the big model' }, { profile: 'small', name: 'the small model' }]).forEach(function (m) {
+      choices.push([m.profile, 'Always ' + m.name + (m.tps ? ' · ' + speedText(m.tps) : '')]);
+    });
+    choices.forEach(function (o) { sel.appendChild(el('option', { value: o[0], text: o[1], selected: (c.manual || '') === o[0] ? '' : null })); });
     sel.addEventListener('change', function () {
       Core.post('/api/cluster/profile', { profile: sel.value }).then(function (r) { toast(r.ok ? 'Model choice saved' : (r.data.error || 'uniq-core refused'), { bad: !r.ok }); });
     });
     if (c.plan) g1.appendChild(planRow(c.plan));
-    g1.appendChild(settingRow('Model choice', 'Automatic loads the big model when the PC is in Debian and the small one when it is in Windows. Never mid-answer.', sel));
+    g1.appendChild(settingRow('Model choice', 'Automatic loads the big model when the PC is in Debian and the small one when it is in Windows. Pick one to keep it. One runs at a time; a switch takes a minute or two, never mid-answer.', sel));
     if (c.lastSwitch && c.lastSwitch.indexOf('0001') !== 0) g1.appendChild(el('p', { class: 'hint', text: 'Last switch: ' + new Date(c.lastSwitch).toLocaleString() }));
   }
 
@@ -1538,6 +1542,8 @@
     buildComposer({ hidden: true });
   }
   function group(title) { var g = el('div', { class: 'set-group' }); g.appendChild(el('h2', { text: title })); return g; }
+  // tokens per second as words (a token is about 3/4 of a word)
+  function speedText(tps) { var w = tps * 0.75; return (w >= 10 ? Math.round(w) : w.toFixed(1)) + ' words/s'; }
   function settingRow(title, sub, control) { return el('div', { class: 'set-row' }, [el('div', { class: 't' }, [el('b', { text: title }), el('small', { text: sub })]), control]); }
   // Settings switch. Animated with element.animate() on real child elements, so it
   // plays in every browser/webview and ignores the OS "reduce motion" setting.

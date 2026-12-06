@@ -68,7 +68,7 @@ What uniq-core does:
   - `/` and System32 need two yeses from two different menus, and the grant covers that one command, once.
   - Pentest commands only run against the session's authorized scope.
 - **Agent loop:** the model asks for a command in a ` ```run <machine> ` block. Uniq runs it (or asks you first) and hands the output back. It runs at most 8 steps in a row before it waits for you.
-- **Cluster controller:** checks every node's rpc-server ports, loads the right model profile, and can wake the pc with Wake-on-LAN.
+- **Cluster controller:** checks every node's rpc-server ports, loads the right model profile, and can wake the pc with Wake-on-LAN. Any number of models; one runs at a time.
 - **Live stats and layer split:** reads RAM, GPU memory, load and temperature from each node over ssh (shown on the machine cards). From that it splits the model: the pc's GPU first, the rest over RAM in proportion, passed to llama-server as `--rpc`/`--tensor-split`. If the big model cannot fit, it stays on the small one and says why.
 - **Tasks:** queue a prompt or a safe command and get a notification when it is done.
 - **Security:**
@@ -129,7 +129,7 @@ It sets up:
 
 - llama.cpp with RPC, plus CUDA on the pc
 - the rpc-server services (the pc runs two: one for the GPU, one for its RAM)
-- on the box, the `big`, `small` and `fast` profiles and `uniq-switch`. Both main profiles use n-gram speculative decoding (`--spec-default`). `fast` is a 12 GB quant of the same model with its own draft head (MTP), often 1.5–2× faster with slightly lower quality: set `"big": {"profile": "fast", "sizeGB": 12.1}` in uniq.json to use it
+- on the box, one profile per model (`small` Qwen3 8B, `big` Qwen3.8 27B, `gemma` Gemma 4 26B-A4B, `fast` Qwen3.8 27B IQ3_S with an MTP draft head), `uniq-switch`, and `uniq-models.service`, which downloads every model in the background during setup, small first (about 51 GB; `uniq-fetch-model --status` shows how far). Pick any model in the tray's Model menu or in Settings; Automatic uses `big` and `small`. Add your own by adding a `/etc/uniq/model-<name>.env` on the box and an entry under `extra` in uniq.json
 - a 3 GB last-resort swap file
 - Wake-on-LAN
 - a firewall rule so the rpc and llama ports only answer the LAN

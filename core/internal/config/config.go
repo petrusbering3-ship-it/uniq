@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"time"
@@ -65,8 +66,12 @@ type Config struct {
 	// LlamaURL overrides http://<head host>:8080 (handy for tests and single-PC use).
 	LlamaURL  string `json:"llamaUrl,omitempty"`
 	LlamaPort int    `json:"llamaPort"`
-	Big       Model  `json:"big"`
-	Small     Model  `json:"small"`
+	// Big and Small are what Automatic picks: big when every node it needs is up.
+	Big   Model `json:"big"`
+	Small Model `json:"small"`
+	// Extra are more models to pick by hand (tray or app). One runs at a time.
+	// Each profile must exist on the head (setup-node.sh writes them).
+	Extra []Model `json:"extra"`
 	// AutoSwitch picks the big model when every node it needs is up, otherwise the small one.
 	AutoSwitch bool     `json:"autoSwitch"`
 	CheckEvery Duration `json:"checkEvery"`
@@ -94,10 +99,16 @@ func Default() *Config {
 			{Name: "box", Host: "box.local", SSH: "uniq@box.local", RPCPorts: []int{50052}},
 			{Name: "laptop", Host: "laptop.local", SSH: "uniq@laptop.local", RPCPorts: []int{50052}},
 		},
-		Head:           "box",
-		LlamaPort:      8080,
-		Big:            Model{Name: "Qwen 27B", Profile: "big", Needs: []string{"pc", "box", "laptop"}, SizeGB: 16.8, OverheadGB: 2.5},
-		Small:          Model{Name: "small model", Profile: "small", Needs: []string{"box", "laptop"}, SizeGB: 5.0, OverheadGB: 1.5},
+		Head:      "box",
+		LlamaPort: 8080,
+		Big:       Model{Name: "Qwen 27B", Profile: "big", Needs: []string{"pc", "box", "laptop"}, SizeGB: 16.8, OverheadGB: 2.5},
+		Small:     Model{Name: "Qwen 8B (small)", Profile: "small", Needs: []string{"box", "laptop"}, SizeGB: 5.0, OverheadGB: 1.5},
+		Extra: []Model{
+			// mixture of experts: ~4B of its 26B work per word, so several times faster on RAM
+			{Name: "Gemma 4 26B (fast MoE)", Profile: "gemma", Needs: []string{"pc", "box", "laptop"}, SizeGB: 16.8, OverheadGB: 2.0},
+			// the same Qwen 27B squeezed to IQ3_S, with a built-in draft head (MTP)
+			{Name: "Qwen 27B fast", Profile: "fast", Needs: []string{"pc", "box", "laptop"}, SizeGB: 12.1, OverheadGB: 2.5},
+		},
 		AutoSwitch:     true,
 		CheckEvery:     Duration{10 * time.Second},
 		UpChecks:       3,
@@ -163,7 +174,15 @@ func (c *Config) Validate() error {
 		}
 		seen[n.Name] = true
 	}
-	for _, m := range []Model{c.Big, c.Small} {
+	profiles := map[string]bool{}
+	for _, m := range c.Models() {
+		if !profileRe.MatchString(m.Profile) {
+			return fmt.Errorf("model %q: profile %q must be lowercase letters, digits and dashes", m.Name, m.Profile)
+		}
+		if profiles[m.Profile] {
+			return fmt.Errorf("profile %s is used by two models", m.Profile)
+		}
+		profiles[m.Profile] = true
 		for _, n := range m.Needs {
 			if !seen[n] {
 				return fmt.Errorf("model %s needs node %s, which is not in nodes", m.Name, n)
@@ -193,6 +212,26 @@ func (c *Config) Node(name string) *Node {
 	for i := range c.Nodes {
 		if c.Nodes[i].Name == name {
 			return &c.Nodes[i]
+		}
+	}
+	return nil
+}
+
+var profileRe = regexp.MustCompile(`^[a-z0-9-]+$`)
+
+// Models lists every model you can pick: big, small, then the extras.
+func (c *Config) Models() []Model {
+	return append([]Model{c.Big, c.Small}, c.Extra...)
+}
+
+// Model finds the model for a profile (nil if none).
+func (c *Config) Model(profile string) *Model {
+	if profile == "" {
+		return nil
+	}
+	for _, m := range c.Models() {
+		if m.Profile == profile {
+			return &m
 		}
 	}
 	return nil

@@ -631,7 +631,11 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
 	}
 	model := ""
 	if s.Cluster != nil {
-		model = s.Cluster.Status().Model
+		cs := s.Cluster.Status()
+		model = cs.Model
+		if err == nil && usage.CompletionTokens >= 20 { // short replies say little about speed
+			s.Cluster.RecordSpeed(cs.Profile, usage.TokensPerSecond)
+		}
 	}
 	st.send(map[string]any{"type": "done", "usage": usage, "model": model, "seconds": time.Since(start).Seconds()})
 }

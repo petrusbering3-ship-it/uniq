@@ -190,6 +190,7 @@ func Start(cfgPath string) (*Core, error) {
 	ex := runner.Shell{Key: cfg.SSHKey}
 	lc := llm.New(cfg.LlamaBase())
 	ctrl := cluster.New(cfg, lc, ex)
+	ctrl.LoadSpeeds(filepath.Join(cfg.DataDir, "speeds.json"))
 	srv := &api.Server{Cfg: cfg, Mem: mem, Chats: cs, Cluster: ctrl, LLM: lc, Exec: ex, Gates: safety.NewGates(), Version: Version, Build: Build, UI: webui.HTML, Files: webui.Files, Exe: exePath()}
 	srv.Init()
 	srv.Phone = phone.New(cfg.DataDir)

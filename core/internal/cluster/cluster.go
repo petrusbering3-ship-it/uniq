@@ -54,6 +54,8 @@ type Status struct {
 	Checked    time.Time    `json:"checked"`
 	// Plan: how the wanted (or loaded) model is split over the nodes, and whether it fits.
 	Plan *Plan `json:"plan,omitempty"`
+	// Models: every model you can pick, with its measured speed.
+	Models []Choice `json:"models"`
 }
 
 type Controller struct {
@@ -72,14 +74,16 @@ type Controller struct {
 	busy atomic.Int32
 	// tick: one check at a time (the timer, the tray and the API all start
 	// them), so streaks count real checks and known is never raced
-	tick    sync.Mutex
-	mu      sync.Mutex
-	st      Status
-	streaks map[string]*NodeStatus
-	infoGot map[string]bool
-	mem     map[string]*stats.Node // last stats seen per node, kept while it is away
-	known   bool                   // active profile read from the head yet
-	lastSig string
+	tick      sync.Mutex
+	mu        sync.Mutex
+	st        Status
+	streaks   map[string]*NodeStatus
+	infoGot   map[string]bool
+	mem       map[string]*stats.Node // last stats seen per node, kept while it is away
+	known     bool                   // active profile read from the head yet
+	lastSig   string
+	speeds    map[string]speed
+	speedFile string
 	// after a failed switch, wait before trying the same profile again
 	failedProfile string
 	retryAt       time.Time
@@ -118,11 +122,12 @@ func (c *Controller) Status() Status {
 	defer c.mu.Unlock()
 	s := c.st
 	s.Nodes = append([]NodeStatus(nil), c.st.Nodes...)
+	s.Models = c.choicesLocked()
 	return s
 }
 
 func (c *Controller) SetManual(profile string) error {
-	if profile != "" && profile != c.cfg.Big.Profile && profile != c.cfg.Small.Profile {
+	if profile != "" && c.cfg.Model(profile) == nil {
 		return fmt.Errorf("unknown profile %q", profile)
 	}
 	c.mu.Lock()
@@ -292,6 +297,7 @@ func (c *Controller) Tick(ctx context.Context) {
 	c.st.Model = c.modelName(c.st.Profile)
 	st := c.st
 	st.Nodes = append([]NodeStatus(nil), c.st.Nodes...)
+	st.Models = c.choicesLocked()
 	sig := signature(st)
 	changed := sig != c.lastSig
 	c.lastSig = sig
@@ -317,11 +323,8 @@ func signature(s Status) string {
 }
 
 func (c *Controller) modelName(p string) string {
-	switch p {
-	case c.cfg.Big.Profile:
-		return c.cfg.Big.Name
-	case c.cfg.Small.Profile:
-		return c.cfg.Small.Name
+	if m := c.cfg.Model(p); m != nil {
+		return m.Name
 	}
 	return ""
 }
@@ -374,11 +377,9 @@ func (c *Controller) decide() (string, string) {
 
 // planFor returns the split for a profile ("" or unknown = nil). Needs c.mu.
 func (c *Controller) planFor(profile string) *Plan {
-	for _, m := range []config.Model{c.cfg.Big, c.cfg.Small} {
-		if profile != "" && m.Profile == profile {
-			p := MakePlan(c.cfg, m, c.mem)
-			return &p
-		}
+	if m := c.cfg.Model(profile); m != nil {
+		p := MakePlan(c.cfg, *m, c.mem)
+		return &p
 	}
 	return nil
 }
@@ -473,7 +474,7 @@ func (c *Controller) readActiveProfile(ctx context.Context) {
 	c.known = true
 	if code == 0 {
 		p := strings.TrimSpace(out)
-		if p == c.cfg.Big.Profile || p == c.cfg.Small.Profile {
+		if c.cfg.Model(p) != nil {
 			c.mu.Lock()
 			c.st.Profile = p
 			c.mu.Unlock()

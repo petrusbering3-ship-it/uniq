@@ -27,9 +27,11 @@ type trayUI struct {
 	dataDir string
 	stop    func()
 
-	mu                    sync.Mutex
-	ready_                bool
-	status, auto, big, sm *systray.MenuItem
+	mu     sync.Mutex
+	ready_ bool
+	status *systray.MenuItem
+	auto   *systray.MenuItem
+	models map[string]*systray.MenuItem // by profile
 }
 
 func (t *trayUI) ready() {
@@ -49,11 +51,20 @@ func (t *trayUI) ready() {
 
 	model := systray.AddMenuItem("Model", "Which model runs")
 	auto := model.AddSubMenuItemCheckbox("Automatic", "Big model when the pc is free, small when it is gaming", true)
-	big := model.AddSubMenuItemCheckbox(cfg.Big.Name, "Always the big model", false)
-	small := model.AddSubMenuItemCheckbox(cfg.Small.Name, "Always the small model", false)
 	on(auto, func() { t.setModel("") })
-	on(big, func() { t.setModel(cfg.Big.Profile) })
-	on(small, func() { t.setModel(cfg.Small.Profile) })
+	models := map[string]*systray.MenuItem{}
+	for _, m := range cfg.Models() {
+		profile, tip := m.Profile, "Always this model"
+		switch profile {
+		case cfg.Big.Profile:
+			tip = "Automatic uses this when the pc is free"
+		case cfg.Small.Profile:
+			tip = "Automatic uses this when the pc is gaming"
+		}
+		item := model.AddSubMenuItemCheckbox(m.Name, tip, false)
+		models[profile] = item
+		on(item, func() { t.setModel(profile) })
+	}
 
 	for _, n := range cfg.Nodes {
 		if n.MAC == "" {
@@ -93,7 +104,7 @@ func (t *trayUI) ready() {
 	on(open, func() { openWindow(t.page) })
 
 	t.mu.Lock()
-	t.status, t.auto, t.big, t.sm = status, auto, big, small
+	t.status, t.auto, t.models = status, auto, models
 	t.ready_ = true
 	t.mu.Unlock()
 	t.cluster(t.core.Cluster.Status())
@@ -132,8 +143,9 @@ func (t *trayUI) cluster(s cluster.Status) {
 	t.status.SetTitle(text)
 	systray.SetTooltip("Uniq · " + text)
 	check(t.auto, s.Manual == "")
-	check(t.big, s.Manual == t.core.Cfg.Big.Profile)
-	check(t.sm, s.Manual == t.core.Cfg.Small.Profile)
+	for profile, item := range t.models {
+		check(item, s.Manual == profile)
+	}
 }
 
 // StatusLine is the one line the tray shows about the cluster.
