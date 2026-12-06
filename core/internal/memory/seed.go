@@ -67,7 +67,7 @@ var Seed = []SaveRequest{
 	{Kind: Preference, Subject: "user", Key: "existing-setup", Value: "Before proposing a tool or service, check memory for what the user already runs (e.g. Tailscale on the Pi) and build on that"},
 	{Kind: Preference, Subject: "user", Key: "memory", Value: "Save more to memory by default: machine facts, changes made, decisions and why. Check memory before changing a machine"},
 	{Kind: Preference, Subject: "user", Key: "save-triggers", Value: "\"save this\", \"remember this\", \"gem det her\", \"husk det\" mean: save to memory now"},
-	{Kind: Preference, Subject: "user", Key: "prices", Value: "Look up current prices before quoting any (hardware, services). Never guess a price from memory; say where the number came from"},
+	{Kind: Preference, Subject: "user", Key: "prices", Value: "Look up current prices before quoting any (hardware, services), and give every price in DKK (Danish shops and DBA first, else convert at the current rate). Never guess a price from memory; say where the number came from"},
 }
 
 // ApplySeed saves the seed. Returns how many entries were newly created.
