@@ -32,6 +32,7 @@ import (
 	"uniq/internal/mcp"
 	"uniq/internal/memory"
 	"uniq/internal/phone"
+	"uniq/internal/push"
 	"uniq/internal/relay"
 	"uniq/internal/runner"
 	"uniq/internal/safety"
@@ -195,13 +196,21 @@ func Start(cfgPath string) (*Core, error) {
 	srv.Init()
 	srv.Phone = phone.New(cfg.DataDir)
 	srv.Phone.Handler = srv.PhoneHandler()
+	if pm, err := push.Open(cfg.DataDir); err != nil {
+		log.Printf("notifications off: %v", err)
+	} else {
+		srv.Push = pm
+	}
 	q, err := tasks.Open(filepath.Join(cfg.DataDir, "tasks.json"), srv.TaskWorker)
 	if err != nil {
 		return nil, err
 	}
 	srv.Tasks = q
 	c := &Core{Cfg: cfg, CfgPath: cfgPath, Mem: mem, Server: srv, Cluster: ctrl, Tasks: q}
-	q.OnChange = func(t tasks.Task) { srv.Publish("task", t) }
+	q.OnChange = func(t tasks.Task) {
+		srv.Publish("task", t)
+		srv.NotifyTask(t)
+	}
 	ctrl.OnChange = func(s cluster.Status) {
 		srv.Publish("cluster", s)
 		log.Printf("cluster: model=%q desired=%q pcInWindows=%v %s", s.Model, s.Desired, s.PCInWin, s.Waiting)

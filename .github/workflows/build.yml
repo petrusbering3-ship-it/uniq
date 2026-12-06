@@ -36,7 +36,7 @@ jobs:
       - name: The page built into uniq.exe is up to date
         run: |
           node build-standalone.js
-          git diff --exit-code -- uniq-standalone.html core/internal/webui/index.html core/internal/webui/manifest.webmanifest core/internal/webui/assets || {
+          git diff --exit-code -- uniq-standalone.html core/internal/webui/index.html core/internal/webui/manifest.webmanifest core/internal/webui/sw.js core/internal/webui/assets || {
             echo "::error::run 'node build-standalone.js' and commit the result"; exit 1; }
 
       - name: Go tests

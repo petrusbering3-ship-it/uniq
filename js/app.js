@@ -293,6 +293,7 @@
     if (!running) return;
     running.stopped = true;
     clearInterval(running.timer);
+    if (running.msg && running.msg.answerId && Core.online) Core.post('/api/chat/stop', { id: running.msg.answerId });
     if (running.abort) running.abort.abort();
     WP && WP.setSpark(0.25);
     var b = $('.stop-btn'); if (b) b.disabled = true;
@@ -476,29 +477,49 @@
   function streamReal(chat) {
     var messages = toLLM(chat);
     var msg = { id: S.uid('m'), role: 'assistant', created: Date.now(), blocks: [], streaming: true };
+    msg.answerId = msg.id; // uniq-core writes the answer under this name, so the page can come back to it
     chat.messages.push(msg);
     renderChat(chat);
+    followAnswer(chat, msg, { chatId: chat.id, answerId: msg.answerId, kind: chat.kind, scope: chat.scope || '', think: !!state.settings.think, messages: messages });
+  }
+
+  // followAnswer streams an answer into msg: a new one (body has messages) or
+  // one already being written on uniq-core (body is just {answerId}), from the start.
+  function followAnswer(chat, msg, body) {
     WP && WP.setSpark(0.95);
     $('.stop-btn') && ($('.stop-btn').disabled = false);
     var top = $('#top-stop'); if (top) top.hidden = false;
     var ctrl = new AbortController();
     running = { chat: chat, msg: msg, stopped: false, abort: ctrl };
+    msg.detached = false;
     renderStatusbar();
-    var think = null, text = null, queued = false;
+    var think = null, text = null, queued = false, serverStopped = false;
     function draw() {
       if (queued) return; queued = true;
       requestAnimationFrame(function () { queued = false; if (activeChat() === chat) renderChat(chat, true); });
     }
-    Core.stream('/api/chat', { chatId: chat.id, kind: chat.kind, scope: chat.scope || '', think: !!state.settings.think, messages: messages }, function (ev) {
-      if (ev.type === 'think') { if (!think) { think = { type: 'thinking', text: '' }; msg.blocks.push(think); } think.text += ev.text; draw(); }
+    Core.stream('/api/chat', body, function (ev) {
+      if (ev.type === 'answer') { msg.blocks = []; think = null; text = null; draw(); } // the whole answer comes again from the start
+      else if (ev.type === 'think') { if (!think) { think = { type: 'thinking', text: '' }; msg.blocks.push(think); } think.text += ev.text; draw(); }
       else if (ev.type === 'token') { if (!text) { text = { type: 'text', text: '' }; msg.blocks.push(text); } text.text += ev.text; draw(); }
       else if (ev.type === 'memory') { msg.blocks.push({ type: 'remembered', label: 'Saved to memory', nodeId: ev.entry && ev.entry.id }); draw(); }
-      else if (ev.type === 'done') { msg.model = ev.model; if (ev.usage && ev.usage.tokens_per_second) lastTps = ev.usage.tokens_per_second; }
-      else if (ev.type === 'error') { msg.blocks.push({ type: 'error', text: ev.error }); draw(); }
+      else if (ev.type === 'done') { if (ev.stopped) serverStopped = true; msg.model = ev.model; if (ev.usage && ev.usage.tokens_per_second) lastTps = ev.usage.tokens_per_second; msg.finished = true; }
+      else if (ev.type === 'error') { msg.blocks.push({ type: 'error', text: ev.error }); msg.finished = true; draw(); }
     }, ctrl.signal).then(function (r) {
+      var stopped = serverStopped || r.aborted || (running && running.msg === msg ? running.stopped : true);
+      // the connection dropped mid-answer (phone locked, Wi-Fi blip): uniq-core keeps writing; pick it up later
+      if (!stopped && !msg.finished && msg.answerId && (r.status === 0 || r.ok)) {
+        msg.detached = true;
+        if (running && running.msg === msg) running = null;
+        WP && WP.setSpark(0.25);
+        $('.stop-btn') && ($('.stop-btn').disabled = true);
+        var t0 = $('#top-stop'); if (t0) t0.hidden = true;
+        S.save(); renderStatusbar();
+        if (!document.hidden) setTimeout(function () { resumeAnswers(); }, 3000);
+        return;
+      }
       if (!r.ok) msg.blocks.push({ type: 'error', text: (r.data && r.data.error) || 'uniq-core did not answer' });
-      var stopped = r.aborted || (running && running.msg === msg ? running.stopped : true);
-      msg.streaming = false;
+      msg.streaming = false; msg.detached = false; delete msg.finished;
       var cmd = null;
       if (text && (chat.kind === 'agent' || chat.kind === 'pentest')) {
         var parsed = Core.parseRunBlocks(text.text);
@@ -519,6 +540,24 @@
       syncChat(chat);
     });
   }
+
+  // resumeAnswers picks up every answer the page lost track of (after a lock, a reload, a crash).
+  function resumeAnswers() {
+    if (!Core.online || running) return;
+    state.chats.some(function (c) {
+      return c.messages.some(function (m) {
+        if (m.role === 'assistant' && m.streaming && m.answerId) { followAnswer(c, m, { answerId: m.answerId }); return true; }
+        return false;
+      });
+    });
+  }
+
+  // tell uniq-core when the page is hidden, so a finished answer becomes a notification
+  document.addEventListener('visibilitychange', function () {
+    if (!Core.online) return;
+    if (running && running.msg && running.msg.answerId) Core.post('/api/chat/away', { id: running.msg.answerId, away: document.hidden });
+    if (!document.hidden) resumeAnswers();
+  });
 
   // Run a command (real on uniq-core, simulated in demo mode) and show it as a terminal block.
   function execBlock(chat, m, after, command, machine, how, opts) {
@@ -1326,6 +1365,45 @@
     return g;
   }
   // ---- settings: phone (the same app over the home Wi-Fi, token in a QR code) ----
+  // ---- settings: notifications (Web Push: a ping when an answer or task is done) ----
+  function notifyGroup() {
+    var g = group('Notifications');
+    var ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
+    var standalone = window.matchMedia && window.matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+    var can = window.isSecureContext && 'serviceWorker' in navigator && 'PushManager' in window && window.Notification;
+    if (!can) {
+      g.appendChild(settingRow('Answer ready', ios && !standalone ? 'Open Uniq from your home screen (Share → Add to Home Screen) to get notifications.'
+        : !window.isSecureContext ? 'Needs the https address through the Pi (Settings → Phone → Away from home) or this laptop\'s own window.'
+        : 'This browser cannot show notifications.', el('span', { class: 'badge', text: 'not here' })));
+      return g;
+    }
+    var btn = el('button', { class: 'btn', text: '…' });
+    var test = el('button', { class: 'btn', text: 'Send a test', hidden: true });
+    g.appendChild(settingRow('Answer ready', 'A notification when an answer or task finishes while Uniq is in the background or the phone is locked.', btn));
+    g.appendChild(el('div', { class: 'core-form' }, [test]));
+    function keyBytes(k) { var p = '='.repeat((4 - k.length % 4) % 4), b = atob((k + p).replace(/-/g, '+').replace(/_/g, '/')); var a = new Uint8Array(b.length); for (var i = 0; i < b.length; i++) a[i] = b.charCodeAt(i); return a; }
+    function reg() { return navigator.serviceWorker.register('/sw.js').then(function () { return navigator.serviceWorker.ready; }); }
+    function draw(sub) {
+      btn.textContent = sub ? 'Turn off' : 'Turn on'; btn.className = 'btn' + (sub ? '' : ' primary'); test.hidden = !sub;
+      btn.onclick = function () {
+        btn.disabled = true;
+        (sub ? sub.unsubscribe().then(function () { return Core.post('/api/push', { action: 'unsubscribe', subscription: sub.toJSON() }); }).then(function () { return null; })
+          : Notification.requestPermission().then(function (perm) {
+            if (perm !== 'granted') throw new Error('notifications are blocked for Uniq in the phone\'s settings');
+            return Core.get('/api/push').then(function (r) {
+              if (!r.ok) throw new Error((r.data && r.data.error) || 'uniq-core refused');
+              return reg().then(function (sw) { return sw.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(r.data.key) }); });
+            }).then(function (ns) {
+              return Core.post('/api/push', { action: 'subscribe', subscription: ns.toJSON() }).then(function (r) { if (!r.ok) throw new Error(r.data.error); toast('Notifications on'); return ns; });
+            });
+          })
+        ).then(function (ns) { btn.disabled = false; draw(ns); }, function (e) { btn.disabled = false; toast(e.message, { bad: true }); });
+      };
+    }
+    test.onclick = function () { Core.post('/api/push', { action: 'test' }).then(function (r) { toast(r.ok ? 'Sent: it can take a few seconds' : r.data.error, { bad: !r.ok }); }); };
+    reg().then(function (sw) { return sw.pushManager.getSubscription(); }).then(draw, function () { draw(null); });
+    return g;
+  }
   function phoneGroup() {
     var g = group('Phone');
     g.id = 'phone-group';
@@ -1494,7 +1572,7 @@
     inner.appendChild(el('h1', { class: 'page-title', text: 'Settings' }));
 
     inner.appendChild(coreGroup());
-    if (Core.online) { inner.appendChild(checkGroup()); inner.appendChild(setupGroup()); inner.appendChild(phoneGroup()); }
+    if (Core.online) { inner.appendChild(checkGroup()); inner.appendChild(setupGroup()); inner.appendChild(phoneGroup()); inner.appendChild(notifyGroup()); }
     inner.appendChild(clusterGroup());
 
     // safety
@@ -1870,7 +1948,7 @@
       toast(online ? 'Connected to uniq-core: real model and commands' : 'uniq-core went offline. Demo mode until it is back.', { bad: !online });
       var sc = document.body.dataset.screen;
       if (sc === 'settings' || sc === 'tasks' || sc === 'memory') route();
-      if (online) state.chats.forEach(function (c) { syncChat(c); });
+      if (online) { state.chats.forEach(function (c) { syncChat(c); }); resumeAnswers(); }
     });
     Core.on('cluster', function () {
       renderStatusbar();
@@ -1885,9 +1963,6 @@
       if (document.body.dataset.screen === 'tasks') drawTaskList();
       if (t.status === 'done' || t.status === 'failed') {
         toast('Task ' + t.status + ': ' + t.title, { bad: t.status === 'failed', ms: 6000 });
-        if (window.Notification && Notification.permission === 'granted' && document.hidden) {
-          try { new Notification('Uniq: task ' + t.status, { body: t.title }); } catch (e) { /* ignore */ }
-        }
       }
     });
     Core.start(coreUrl(), state.settings.coreToken);

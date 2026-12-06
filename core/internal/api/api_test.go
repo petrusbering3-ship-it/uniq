@@ -149,7 +149,7 @@ func TestChatStreamsWithMemoryAndSaves(t *testing.T) {
 		}
 	}
 	got := strings.Join(types, ",")
-	if !strings.HasPrefix(got, "memory,think,token") || !strings.HasSuffix(got, "done") {
+	if !strings.HasPrefix(got, "answer,memory,think,token") || !strings.HasSuffix(got, "done") {
 		t.Fatalf("event order: %s", got)
 	}
 	if text != "hello has-memory" {

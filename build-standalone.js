@@ -43,10 +43,11 @@ fs.writeFileSync(path.join(DIR, 'core', 'internal', 'webui', 'index.html'), html
 // home-screen app files, served next to the page
 fs.mkdirSync(path.join(DIR, 'core', 'internal', 'webui', 'assets', 'icons'), { recursive: true });
 fs.copyFileSync(path.join(DIR, 'manifest.webmanifest'), path.join(DIR, 'core', 'internal', 'webui', 'manifest.webmanifest'));
+fs.copyFileSync(path.join(DIR, 'sw.js'), path.join(DIR, 'core', 'internal', 'webui', 'sw.js'));
 for (const f of ['icon-180.png', 'icon-192.png', 'icon-512.png']) {
   fs.copyFileSync(path.join(DIR, 'assets', 'icons', f), path.join(DIR, 'core', 'internal', 'webui', 'assets', 'icons', f));
 }
-console.log('Wrote core/internal/webui/index.html (+ manifest and icons)');
+console.log('Wrote core/internal/webui/index.html (+ manifest, service worker and icons)');
 // sanity: no leftover external refs
 // assets/icons is fine: uniq-core serves the home-screen icon next to the page
 const leftover = (html.match(/(href|src)="(css|js|assets(?!\/icons))\//g) || []);

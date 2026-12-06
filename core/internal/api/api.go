@@ -23,6 +23,7 @@ import (
 	"uniq/internal/llm"
 	"uniq/internal/memory"
 	"uniq/internal/phone"
+	"uniq/internal/push"
 	"uniq/internal/runner"
 	"uniq/internal/safety"
 	nodesetup "uniq/internal/setup"
@@ -49,7 +50,11 @@ type Server struct {
 	// Phone serves the app to a phone on the LAN (nil = not offered).
 	Phone *phone.Manager
 
-	hub *hub
+	// Push sends phone notifications (nil = off).
+	Push *push.Manager
+
+	hub     *hub
+	answers answers
 }
 
 func (s *Server) Init() {
@@ -85,6 +90,9 @@ func (s *Server) routes(local bool) *http.ServeMux {
 	m.HandleFunc("/api/memory/context", s.memoryContext)
 	// chat + commands
 	m.HandleFunc("/api/chat", s.chat)
+	m.HandleFunc("/api/chat/stop", s.chatStop)
+	m.HandleFunc("/api/chat/away", s.chatAway)
+	m.HandleFunc("/api/push", s.pushInfo)
 	m.HandleFunc("/api/classify", s.classify)
 	m.HandleFunc("/api/run", s.run)
 	m.HandleFunc("/api/root/request", s.rootRequest)
@@ -257,18 +265,21 @@ func (s *Server) guard(next http.Handler) http.Handler {
 
 // page serves the app at "/".
 func (s *Server) page(w http.ResponseWriter, r *http.Request) {
-	if p := r.URL.Path; s.Files != nil && (p == "/manifest.webmanifest" || strings.HasPrefix(p, "/assets/icons/")) {
+	if p := r.URL.Path; s.Files != nil && (p == "/manifest.webmanifest" || p == "/sw.js" || strings.HasPrefix(p, "/assets/icons/")) {
 		b, err := fs.ReadFile(s.Files, strings.TrimPrefix(p, "/"))
 		if err != nil {
 			http.NotFound(w, r)
 			return
 		}
-		ct := "image/png"
-		if strings.HasSuffix(p, ".webmanifest") {
+		ct, cache := "image/png", "max-age=86400"
+		switch {
+		case strings.HasSuffix(p, ".webmanifest"):
 			ct = "application/manifest+json"
+		case p == "/sw.js":
+			ct, cache = "text/javascript; charset=utf-8", "no-cache" // updates must reach the phone
 		}
 		w.Header().Set("Content-Type", ct)
-		w.Header().Set("Cache-Control", "max-age=86400")
+		w.Header().Set("Cache-Control", cache)
 		w.Write(b)
 		return
 	}
@@ -590,7 +601,9 @@ func (s *Server) memoryContext(w http.ResponseWriter, r *http.Request) {
 var saveTrigger = regexp.MustCompile(`(?i)\b(save this|remember this|remember that|save that|gem det her|gem dette|husk det her|husk det|husk at)\b[:,.!]?\s*`)
 
 type chatReq struct {
-	ChatID   string        `json:"chatId"`
+	ChatID string `json:"chatId"`
+	// AnswerID names the answer, so the page can come back to it (follow).
+	AnswerID string        `json:"answerId"`
 	Kind     string        `json:"kind"`
 	Scope    string        `json:"scope"`
 	Think    bool          `json:"think"`
@@ -606,71 +619,32 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
 		jsonErr(w, 400, err.Error())
 		return
 	}
+	// the page coming back to an answer it started (phone unlocked, window reopened)
+	if req.AnswerID != "" {
+		if a := s.answers.get(req.AnswerID); a != nil {
+			s.follow(w, r, a)
+			return
+		}
+		if len(req.Messages) == 0 {
+			jsonErr(w, 404, "that answer is gone (uniq-core restarted)")
+			return
+		}
+	}
 	if len(req.Messages) == 0 {
 		jsonErr(w, 400, "no messages")
 		return
 	}
-	last := req.Messages[len(req.Messages)-1].Content
-	st := startSSE(w)
-
-	// save-to-memory trigger
-	if loc := saveTrigger.FindStringIndex(last); loc != nil {
-		what := strings.TrimSpace(last[loc[1]:])
-		if what == "" {
-			what = strings.TrimSpace(last[:loc[0]])
-		}
-		if what == "" && len(req.Messages) >= 2 { // "save this" alone: save the previous answer
-			what = req.Messages[len(req.Messages)-2].Content
-		}
-		if len(what) > 2000 {
-			what = strings.ToValidUTF8(what[:2000], "") + "…"
-		}
-		if what != "" {
-			res, err := s.Mem.Save(memory.SaveRequest{Kind: memory.Note, Subject: "chat", Value: what, Project: "uniq-app", Tags: []string{req.Kind}})
-			if err == nil {
-				st.send(map[string]any{"type": "memory", "entry": res.Entry})
-				s.Publish("memory", res.Entry)
-			}
-		}
+	id := req.AnswerID
+	if id == "" || len(id) > 64 {
+		id = newAnswerID()
 	}
-
-	ctxText, _ := memory.Context(s.Mem, 120)
-	var related []string
-	if hits, err := s.Mem.Search(last, "", memory.Note, 6); err == nil {
-		for _, h := range hits {
-			related = append(related, "- "+h.Value)
-		}
-	}
-	if s.Chats != nil {
-		for _, h := range s.Chats.Search(last, 4) {
-			if h.ChatID != req.ChatID && h.Score >= 2 {
-				related = append(related, "- from old chat \""+h.Title+"\": "+h.Snippet)
-			}
-		}
-	}
-	msgs := append([]llm.Message{{Role: "system", Content: systemPrompt(s.Cfg.SystemPrompt, req.Kind, req.Scope, ctxText, strings.Join(related, "\n"))}}, req.Messages...)
-
-	if s.Cluster != nil {
-		done := s.Cluster.Busy()
-		defer done()
-	}
-	start := time.Now()
-	usage, err := s.LLM.Stream(r.Context(), llm.Request{Messages: msgs, Think: req.Think}, func(c llm.Chunk) {
-		st.send(map[string]any{"type": c.Type, "text": c.Text})
-	})
-	if err != nil && r.Context().Err() == nil {
-		st.send(map[string]any{"type": "error", "error": err.Error()})
-		return
-	}
-	model := ""
-	if s.Cluster != nil {
-		cs := s.Cluster.Status()
-		model = cs.Model
-		if err == nil && usage.CompletionTokens >= 20 { // short replies say little about speed
-			s.Cluster.RecordSpeed(cs.Profile, usage.TokensPerSecond)
-		}
-	}
-	st.send(map[string]any{"type": "done", "usage": usage, "model": model, "seconds": time.Since(start).Seconds()})
+	a := &answer{id: id, chatID: req.ChatID, kind: req.Kind, wake: make(chan struct{})}
+	// its own clock: the answer goes on when the page goes away
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
+	a.cancel = cancel
+	s.answers.put(a)
+	go s.generate(ctx, a, req)
+	s.follow(w, r, a)
 }
 
 // ---------------------------------------------------------------- commands

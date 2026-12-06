@@ -7,7 +7,7 @@ import "embed"
 //go:embed index.html
 var HTML []byte
 
-// Files: manifest.webmanifest and assets/icons/*.png
+// Files: manifest.webmanifest, sw.js (notifications) and assets/icons/*.png
 //
-//go:embed manifest.webmanifest assets/icons/*.png
+//go:embed manifest.webmanifest sw.js assets/icons/*.png
 var Files embed.FS
