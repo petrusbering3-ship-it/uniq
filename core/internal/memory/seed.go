@@ -25,6 +25,10 @@ var Seed = []SaveRequest{
 	// mgmt
 	{Kind: Fact, Subject: "mgmt", Key: "os", Value: "Windows 11"},
 	{Kind: Fact, Subject: "mgmt", Key: "role", Value: "Management laptop. Runs the Uniq app and uniq-core. Not part of the RAM pool"},
+	// pi
+	{Kind: Fact, Subject: "pi", Key: "role", Value: "Always-on Raspberry Pi. Runs Tailscale"},
+	{Kind: Fact, Subject: "network", Key: "tailscale", Value: "Tailscale is already set up, on the always-on Raspberry Pi",
+		Why: "Use it for remote access (phone away from home, https) instead of proposing new tools"},
 	// network
 	{Kind: Fact, Subject: "network", Key: "wiring", Value: "Every node has one Ethernet port; all wired to the router (maybe via a relay router)"},
 	{Kind: Todo, Subject: "network", Key: "router-ports", Value: "Number of free Ethernet ports on the router is unknown"},
@@ -57,6 +61,7 @@ var Seed = []SaveRequest{
 	// preferences
 	{Kind: Preference, Subject: "user", Key: "language", Value: "Answer in the language the user writes in (English or Danish)"},
 	{Kind: Preference, Subject: "user", Key: "guides", Value: "No step-by-step guides for routine things like dual booting. The user is experienced; just do it or list what matters"},
+	{Kind: Preference, Subject: "user", Key: "existing-setup", Value: "Before proposing a tool or service, check memory for what the user already runs (e.g. Tailscale on the Pi) and build on that"},
 	{Kind: Preference, Subject: "user", Key: "memory", Value: "Save more to memory by default: machine facts, changes made, decisions and why. Check memory before changing a machine"},
 	{Kind: Preference, Subject: "user", Key: "save-triggers", Value: "\"save this\", \"remember this\", \"gem det her\", \"husk det\" mean: save to memory now"},
 }
