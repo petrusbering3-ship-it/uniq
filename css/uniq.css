@@ -565,3 +565,17 @@ textarea.text-in { resize: vertical; min-height: 64px; font-family: var(--font-m
   /* the on/off toggle is a deliberate, requested animation — keep it even here */
   .set-row.flash, .switch-state.flip { animation-duration: .5s !important; animation-iteration-count: 1 !important; }
 }
+
+/* settings: check */
+.check-list { padding: 0 18px 8px; }
+.check-sum { font-weight: 600; margin: 4px 0 8px; }
+.check-sum.good { color: #4ade80; }
+.check-sum.bad { color: #f87171; }
+.check-machine { font: 600 12px var(--font-mono); color: var(--muted); text-transform: uppercase; letter-spacing: .04em; margin: 14px 0 4px; }
+.check-row { display: flex; gap: 10px; padding: 6px 0; border-top: 1px solid var(--border); }
+.check-row b { font-weight: 500; }
+.check-row small { display: block; color: var(--muted); font-size: 12px; }
+.check-mark { width: 16px; flex: none; font-weight: 700; }
+.check-row.ok .check-mark { color: #4ade80; }
+.check-row.bad .check-mark { color: #f87171; }
+.check-fix { margin: 4px 0 0; font-size: 13px; }

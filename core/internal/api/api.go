@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"uniq/internal/chats"
+	"uniq/internal/check"
 	"uniq/internal/cluster"
 	"uniq/internal/config"
 	"uniq/internal/llm"
@@ -105,6 +106,7 @@ func (s *Server) routes(local bool) *http.ServeMux {
 	if local {
 		// only from this laptop: the ssh key, the phone token and turning access on
 		m.HandleFunc("/api/setup", s.setupInfo)
+		m.HandleFunc("/api/check", s.checkAll)
 		m.HandleFunc("/api/phone", s.phoneInfo)
 		m.HandleFunc("/api/phone/qr.png", s.phoneQR)
 	}
@@ -288,6 +290,32 @@ func (s *Server) page(w http.ResponseWriter, r *http.Request) {
 // setupInfo: the SSH public key and the command for each node (Settings → Setup).
 func (s *Server) setupInfo(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, nodesetup.GetInfo(s.Cfg, s.Exe))
+}
+
+// checkAll is the Check button: every machine, what is broken, what fixes it.
+func (s *Server) checkAll(w http.ResponseWriter, r *http.Request) {
+	if !method(w, r, "POST") {
+		return
+	}
+	d := check.Defaults()
+	d.Exec = s.Exec
+	if s.LLM != nil {
+		d.LLM = s.LLM.Health
+	}
+	if st, err := nodesetup.ReadState(s.Cfg.DataDir); err == nil {
+		d.MCP = func() (bool, string) { return st.MCP.Registered, st.MCP.Message }
+	}
+	if s.Phone != nil {
+		d.Remote = s.Phone.Info().Remote
+	}
+	res := check.Run(r.Context(), s.Cfg, d)
+	bad := 0
+	for _, x := range res {
+		if !x.OK {
+			bad++
+		}
+	}
+	writeJSON(w, 200, map[string]any{"results": res, "problems": bad})
 }
 
 // ---------------------------------------------------------------- helpers

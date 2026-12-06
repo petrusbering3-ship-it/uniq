@@ -1271,6 +1271,36 @@
     return g;
   }
 
+  // ---- settings: check (one click tests every machine) ----
+  function checkGroup() {
+    var g = group('Check');
+    var out = el('div', { class: 'check-list' });
+    var btn = el('button', { class: 'btn primary', text: 'Check everything' });
+    g.appendChild(settingRow('Check setup', 'Tests every machine: found on the network, SSH login, model workers, model server, phone access.', btn));
+    g.appendChild(out);
+    btn.onclick = function () {
+      btn.disabled = true; btn.textContent = 'Checking…';
+      clear(out);
+      Core.post('/api/check').then(function (r) {
+        btn.disabled = false; btn.textContent = 'Check again';
+        if (r.status === 404) { g.remove(); return; } // on the phone: only on the laptop
+        if (!r.ok || !r.data) { out.appendChild(el('p', { class: 'hint', text: 'Check failed: ' + ((r.data && r.data.error) || r.status) })); return; }
+        var res = r.data.results || [], last = '';
+        out.appendChild(el('p', { class: 'check-sum ' + (r.data.problems ? 'bad' : 'good'),
+          text: r.data.problems ? r.data.problems + ' thing' + (r.data.problems === 1 ? '' : 's') + ' to fix' : 'Everything works' }));
+        res.forEach(function (x) {
+          if (x.machine !== last) { out.appendChild(el('h3', { class: 'check-machine', text: x.machine })); last = x.machine; }
+          var row = el('div', { class: 'check-row ' + (x.ok ? 'ok' : 'bad') }, [
+            el('span', { class: 'check-mark', text: x.ok ? '✓' : '✗' }),
+            el('div', {}, [el('b', { text: x.what }), x.detail ? el('small', { text: x.detail }) : null, x.fix ? el('p', { class: 'check-fix', text: x.fix }) : null].filter(Boolean))
+          ]);
+          out.appendChild(row);
+        });
+      });
+    };
+    return g;
+  }
+
   // ---- settings: setup (the key the nodes trust and the command for each node) ----
   function setupGroup() {
     var g = group('Setup');
@@ -1460,7 +1490,7 @@
     inner.appendChild(el('h1', { class: 'page-title', text: 'Settings' }));
 
     inner.appendChild(coreGroup());
-    if (Core.online) { inner.appendChild(setupGroup()); inner.appendChild(phoneGroup()); }
+    if (Core.online) { inner.appendChild(checkGroup()); inner.appendChild(setupGroup()); inner.appendChild(phoneGroup()); }
     inner.appendChild(clusterGroup());
 
     // safety

@@ -1,0 +1,88 @@
+package check
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+
+	"uniq/internal/config"
+	"uniq/internal/runner"
+)
+
+type fakeExec map[string]int // target -> exit code for every command
+
+func (f fakeExec) Run(ctx context.Context, target, cmd string, on func(runner.Line)) (int, error) {
+	code, ok := f[target]
+	if !ok {
+		return 255, errors.New("Permission denied (publickey)")
+	}
+	if strings.HasPrefix(cmd, "echo ") {
+		on(runner.Line{Text: strings.TrimPrefix(cmd, "echo ")})
+	}
+	return code, nil
+}
+
+func TestRun(t *testing.T) {
+	cfg := &config.Config{Head: "box", Nodes: []config.Node{
+		{Name: "pc", Host: "pc.local", SSH: "uniq@pc.local", RPCPorts: []int{50052, 50053}, DualBoot: true},
+		{Name: "box", Host: "box.local", SSH: "uniq@box.local", RPCPorts: []int{50052}},
+		{Name: "laptop", Host: "laptop.local", SSH: "uniq@laptop.local", RPCPorts: []int{50052}},
+	}}
+	d := Deps{
+		Lookup: func(_ context.Context, h string) error {
+			if h == "pc.local" {
+				return errors.New("no such host")
+			}
+			return nil
+		},
+		Dial: func(_ context.Context, addr string) bool { return addr != "laptop.local:50052" },
+		Exec: fakeExec{"uniq@box.local": 0},
+		LLM:  func(context.Context) (bool, string) { return false, "loading model" },
+		MCP:  func() (bool, string) { return true, "" },
+	}
+	res := Run(context.Background(), cfg, d)
+	got := map[string]Result{}
+	var order []string
+	for _, r := range res {
+		got[r.Machine+"/"+r.What] = r
+		if len(order) == 0 || order[len(order)-1] != r.Machine {
+			order = append(order, r.Machine)
+		}
+	}
+	if strings.Join(order, ",") != "pc,box,laptop,this laptop" {
+		t.Fatalf("order %v", order)
+	}
+	pc := got["pc/found as pc.local"]
+	if pc.OK || !strings.Contains(pc.Fix, "Windows") {
+		t.Fatalf("pc: %+v", pc)
+	}
+	if _, ok := got["pc/SSH login as uniq@pc.local"]; ok {
+		t.Fatal("pc not found: should stop there")
+	}
+	if !got["box/SSH login as uniq@box.local"].OK || !got["box/may switch models"].OK {
+		t.Fatalf("box: %+v", res)
+	}
+	if m := got["box/model server"]; m.OK || m.Detail != "loading model" {
+		t.Fatalf("model: %+v", m)
+	}
+	if l := got["laptop/SSH login as uniq@laptop.local"]; l.OK || !strings.Contains(l.Detail, "publickey") {
+		t.Fatalf("laptop ssh: %+v", l)
+	}
+	if got["laptop/model worker (port 50052)"].OK {
+		t.Fatal("laptop port should be down")
+	}
+	if k := got["this laptop/SSH key"]; k.OK {
+		t.Fatalf("no key configured: %+v", k)
+	}
+}
+
+func TestOKHasNoFix(t *testing.T) {
+	cfg := &config.Config{Nodes: []config.Node{{Name: "box", Host: "box.local", RPCPorts: []int{1}}}}
+	d := Deps{Lookup: func(context.Context, string) error { return nil }, Dial: func(context.Context, string) bool { return true }}
+	for _, r := range Run(context.Background(), cfg, d) {
+		if r.OK && (r.Detail != "" || r.Fix != "") {
+			t.Fatalf("%+v", r)
+		}
+	}
+}
