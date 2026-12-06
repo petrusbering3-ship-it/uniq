@@ -14,6 +14,8 @@ for target in windows/amd64 linux/amd64 linux/arm64; do
     CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath -ldflags "-s -w $LDX" -o "$OUT/$cmd-$os-$arch$ext" "./cmd/$cmd"
   done
 done
+# the always-on Pi (relay), any Raspberry Pi with a 32-bit OS
+CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=6 go build -trimpath -ldflags "-s -w $LDX" -o "$OUT/uniq-core-linux-armv6" ./cmd/uniq-core
 # Uniq.exe: the Windows tray app with uniq-core inside (GUI program, no console window)
 CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-s -w -H windowsgui $LDX" -o "$OUT/uniq.exe" ./cmd/uniq
 cp ../uniq-standalone.html "$OUT/" 2>/dev/null || true

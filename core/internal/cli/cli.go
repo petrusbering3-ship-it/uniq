@@ -32,6 +32,7 @@ import (
 	"uniq/internal/mcp"
 	"uniq/internal/memory"
 	"uniq/internal/phone"
+	"uniq/internal/relay"
 	"uniq/internal/runner"
 	"uniq/internal/safety"
 	"uniq/internal/stats"
@@ -62,6 +63,8 @@ func Main(args []string) error {
 		err = mem(args)
 	case "init":
 		err = initConfig(args)
+	case "relay":
+		err = runRelay(args)
 	case "version", "-v", "--version":
 		fmt.Println("uniq-core", Version, "build", Build)
 	case "help", "-h", "--help":
@@ -76,7 +79,7 @@ func Main(args []string) error {
 // IsCommand reports whether name is a uniq-core subcommand.
 func IsCommand(name string) bool {
 	switch name {
-	case "serve", "mcp", "mem", "memory", "init", "version", "-v", "--version", "help", "-h", "--help":
+	case "serve", "mcp", "mem", "memory", "init", "relay", "version", "-v", "--version", "help", "-h", "--help":
 		return true
 	}
 	return false
@@ -95,6 +98,8 @@ func usage() {
   mem forget <id>
   mem seed                          load what Uniq knows from planning the cluster
   init   [-config uniq.json]        write an example config
+  relay install -to <laptop-ip>     on the Pi: phone access from anywhere via Tailscale
+  relay -to <laptop-ip>             run the relay in the foreground
   version
 
 Memory lives in UNIQ_DATA (default %APPDATA%\uniq or ~/.local/share/uniq).
@@ -185,7 +190,7 @@ func Start(cfgPath string) (*Core, error) {
 	ex := runner.Shell{Key: cfg.SSHKey}
 	lc := llm.New(cfg.LlamaBase())
 	ctrl := cluster.New(cfg, lc, ex)
-	srv := &api.Server{Cfg: cfg, Mem: mem, Chats: cs, Cluster: ctrl, LLM: lc, Exec: ex, Gates: safety.NewGates(), Version: Version, Build: Build, UI: webui.HTML, Exe: exePath()}
+	srv := &api.Server{Cfg: cfg, Mem: mem, Chats: cs, Cluster: ctrl, LLM: lc, Exec: ex, Gates: safety.NewGates(), Version: Version, Build: Build, UI: webui.HTML, Files: webui.Files, Exe: exePath()}
 	srv.Init()
 	srv.Phone = phone.New(cfg.DataDir)
 	srv.Phone.Handler = srv.PhoneHandler()
@@ -412,6 +417,38 @@ func mem(args []string) error {
 	default:
 		return fmt.Errorf("unknown mem command %q", sub)
 	}
+	return nil
+}
+
+// runRelay: on the Pi, forward Tailscale Serve to the laptop's phone listener.
+func runRelay(args []string) error {
+	install := len(args) > 0 && args[0] == "install"
+	if install {
+		args = args[1:]
+	}
+	fs := flag.NewFlagSet("relay", flag.ExitOnError)
+	to := fs.String("to", "", "the laptop running Uniq, e.g. 192.168.1.20 (port 7778)")
+	listen := fs.String("listen", relay.DefaultListen, "where the relay listens (Tailscale Serve points here)")
+	httpsPort := fs.Int("https", relay.DefaultHTTPS, "https port Tailscale Serve uses")
+	fs.Parse(args)
+	target, err := relay.ParseTarget(*to)
+	if err != nil {
+		return err
+	}
+	if !install {
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+		defer stop()
+		return relay.Run(ctx, *listen, target)
+	}
+	addr, err := relay.Install(exePath(), *listen, target, *httpsPort)
+	if err != nil {
+		return err
+	}
+	fmt.Println("Relay running, and Tailscale serves it at:")
+	fmt.Println()
+	fmt.Println("  " + addr)
+	fmt.Println()
+	fmt.Println("Paste that address into Uniq: Settings > Phone > Away from home.")
 	return nil
 }
 

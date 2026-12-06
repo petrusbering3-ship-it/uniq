@@ -50,10 +50,10 @@ func TestPhoneAccess(t *testing.T) {
 	r, body := call(t, ts, "POST", "/api/phone", map[string]bool{"on": true}, nil)
 	var in phone.Info
 	json.Unmarshal([]byte(body), &in)
-	if r.StatusCode != 200 || !in.On || !strings.HasPrefix(in.URL, "http://192.168.1.50:0/#token=") {
+	if r.StatusCode != 200 || !in.On || !strings.HasPrefix(in.URL, "http://192.168.1.50:0/?t=") {
 		t.Fatalf("on: %d %s", r.StatusCode, body)
 	}
-	token := strings.SplitN(in.URL, "#token=", 2)[1]
+	token := tokenOf(in.URL)
 
 	// the QR code is a real PNG
 	req, _ := http.NewRequest("GET", ts.URL+"/api/phone/qr.png", nil)
@@ -115,7 +115,7 @@ func TestPhoneHealthSaysWhetherTheTokenWorks(t *testing.T) {
 	s.Phone.Handler = s.PhoneHandler()
 	in, _ := s.Phone.Set(true, false)
 	defer s.Phone.Set(false, false)
-	token := strings.SplitN(in.URL, "#token=", 2)[1]
+	token := tokenOf(in.URL)
 	ph := httptest.NewServer(s.PhoneHandler())
 	defer ph.Close()
 	health := func(tok string) map[string]any {
@@ -134,5 +134,39 @@ func TestPhoneHealthSaysWhetherTheTokenWorks(t *testing.T) {
 	}
 	if m := health(token); m["authorized"] != true {
 		t.Fatalf("token: %v", m)
+	}
+}
+
+func tokenOf(u string) string {
+	t := strings.SplitN(u, "?t=", 2)[1]
+	return strings.TrimSuffix(t, "#/")
+}
+
+func TestPhoneThroughTailscale(t *testing.T) {
+	ts, s, _ := setup(t)
+	s.Phone = phone.New(s.Cfg.DataDir)
+	s.Phone.Port = 0
+	s.Phone.IPs = func() []string { return []string{"192.168.1.50"} }
+	s.Phone.Handler = s.PhoneHandler()
+	defer s.Phone.Set(false, false)
+	call(t, ts, "POST", "/api/phone", map[string]bool{"on": true}, nil)
+	if r, _ := call(t, ts, "POST", "/api/phone", map[string]string{"remote": "http://pi.example.ts.net"}, nil); r.StatusCode != 400 {
+		t.Fatal("plain http remote accepted")
+	}
+	_, body := call(t, ts, "POST", "/api/phone", map[string]string{"remote": "https://pi.tail1234.ts.net:8443/"}, nil)
+	var in phone.Info
+	json.Unmarshal([]byte(body), &in)
+	if in.Remote != "https://pi.tail1234.ts.net:8443" || !strings.HasPrefix(in.URL, "https://pi.tail1234.ts.net:8443/?t=") || in.Local != "http://192.168.1.50:0/" {
+		t.Fatalf("remote: %s", body)
+	}
+	ph := httptest.NewServer(s.PhoneHandler())
+	defer ph.Close()
+	req, _ := http.NewRequest("GET", ph.URL+"/api/cluster", nil)
+	req.Header.Set("X-Uniq", "1")
+	req.Header.Set("Authorization", "Bearer "+tokenOf(in.URL))
+	req.Header.Set("Origin", "https://pi.tail1234.ts.net:8443") // the page as served through the Pi
+	r, _ := http.DefaultClient.Do(req)
+	if r.StatusCode != 200 {
+		t.Fatalf("through the Pi: %d", r.StatusCode)
 	}
 }

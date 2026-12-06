@@ -15,6 +15,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -31,12 +32,19 @@ const DefaultPort = 7778
 type saved struct {
 	On    bool   `json:"on"`
 	Token string `json:"token"`
+	// Remote is the https address the Pi serves Uniq on through Tailscale
+	// (uniq-core relay install), e.g. https://pi.tail1234.ts.net:8443.
+	Remote string `json:"remote,omitempty"`
 }
 
 type Info struct {
-	On    bool     `json:"on"`
-	URL   string   `json:"url"`   // what the QR code holds (address + token)
-	Addr  string   `json:"addr"`  // address without the token
+	On     bool   `json:"on"`
+	URL    string `json:"url"`    // what the QR code holds (address + token)
+	Addr   string `json:"addr"`   // address without the token
+	Remote string `json:"remote"` // Tailscale address through the Pi ("" = home Wi-Fi only)
+	Local  string `json:"local"`  // home Wi-Fi address
+	// PiCmd sets up the relay on the always-on Pi (one paste, picks the Pi's CPU type).
+	PiCmd string   `json:"piCommand"`
 	IPs   []string `json:"ips"`   // this machine's LAN addresses
 	Port  int      `json:"port"`  //
 	Error string   `json:"error"` // why it is not listening
@@ -156,14 +164,68 @@ func (m *Manager) Info() Info {
 		in.Error = "not listening"
 	}
 	if len(in.IPs) > 0 {
-		in.Addr = "http://" + net.JoinHostPort(in.IPs[0], strconv.Itoa(m.Port)) + "/"
-		if m.s.On {
-			in.URL = in.Addr + "#token=" + m.s.Token
-		}
-	} else if m.s.On {
+		in.Local = "http://" + net.JoinHostPort(in.IPs[0], strconv.Itoa(m.Port)) + "/"
+	}
+	in.Remote = m.s.Remote
+	if len(in.IPs) > 0 {
+		in.PiCmd = PiCommand(in.IPs[0])
+	}
+	// The Tailscale address works at home and away, and is https (mic, notifications).
+	in.Addr = in.Local
+	if in.Remote != "" {
+		in.Addr = in.Remote + "/"
+	}
+	switch {
+	case in.Addr == "" && m.s.On:
 		in.Error = "no LAN address found (is this laptop on Wi-Fi or Ethernet?)"
+	case in.Addr != "" && m.s.On:
+		// ?t= rather than #: a home-screen web app on iOS starts from the address it
+		// was added from, and has its own storage, so the token must stay in it.
+		in.URL = in.Addr + "?t=" + m.s.Token + "#/"
 	}
 	return in
+}
+
+// PiCommand downloads uniq-core for the Pi's CPU from the latest release and
+// installs the relay pointing at this laptop.
+func PiCommand(laptopIP string) string {
+	return `a=$(uname -m); case $a in aarch64) a=arm64;; armv*) a=armv6;; x86_64) a=amd64;; esac; ` +
+		`curl -fsSL -o /tmp/uniq-core https://github.com/petrusbering3-ship-it/uniq/releases/latest/download/uniq-core-linux-$a && ` +
+		`sudo install -m 755 /tmp/uniq-core /usr/local/bin/uniq-core && sudo uniq-core relay install -to ` + laptopIP
+}
+
+// SetRemote saves the Tailscale address ("" = none). Only https addresses.
+func (m *Manager) SetRemote(remote string) (Info, error) {
+	remote = strings.TrimRight(strings.TrimSpace(remote), "/")
+	if remote != "" {
+		u, err := url.Parse(remote)
+		if err != nil || u.Scheme != "https" || u.Host == "" || u.Path != "" || u.RawQuery != "" {
+			return m.Info(), errors.New("use the https address the Pi printed, like https://pi.tail1234.ts.net:8443")
+		}
+		remote = "https://" + u.Host
+	}
+	m.mu.Lock()
+	m.s.Remote = remote
+	b, _ := json.MarshalIndent(m.s, "", "  ")
+	m.mu.Unlock()
+	os.MkdirAll(m.DataDir, 0o755)
+	return m.Info(), os.WriteFile(m.file(), b, 0o600)
+}
+
+// AllowedOrigin: the page's own origin, or the Tailscale address.
+func (m *Manager) AllowedOrigin(origin, host, fwdHost string) bool {
+	m.mu.Lock()
+	remote := m.s.Remote
+	m.mu.Unlock()
+	if remote != "" && origin == remote {
+		return true
+	}
+	for _, h := range []string{host, fwdHost} {
+		if h != "" && (origin == "http://"+h || origin == "https://"+h) {
+			return true
+		}
+	}
+	return false
 }
 
 // QR is a PNG of the link (address + token).

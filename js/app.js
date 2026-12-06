@@ -1314,7 +1314,7 @@
         setTimeout(function () { drawPhone(g, r.ok ? r.data : p); }, 320); // let the switch finish moving
       });
     });
-    g.appendChild(settingRow('Use Uniq on your phone', on ? 'Point the phone camera at the code. Same Wi-Fi as this laptop.' : 'Opens Uniq on your phone over the home Wi-Fi with a private link. Nothing leaves your network.',
+    g.appendChild(settingRow('Use Uniq on your phone', on ? 'Point the phone camera at the code.' + (p.remote ? '' : ' Same Wi-Fi as this laptop.') : 'Opens Uniq on your phone over the home Wi-Fi with a private link. Nothing leaves your network.',
       el('div', { class: 'switch-wrap' }, [el('span', { class: 'switch-state', 'aria-hidden': 'true', text: on ? 'On' : 'Off' }), sw])));
     if (!on) return;
     if (p.error) { g.appendChild(el('p', { class: 'hint', text: 'Not reachable yet: ' + p.error })); return; }
@@ -1322,11 +1322,33 @@
     Core.blob('/api/phone/qr.png').then(function (u) { if (u) img.src = u; });
     g.appendChild(el('div', { class: 'phone-qr' }, [img, el('div', {}, [
       el('code', { text: p.addr }),
-      el('p', { class: 'hint', text: 'The first time, Windows may ask whether Uniq may use private networks. Allow it, or the phone cannot connect.' }),
+      el('p', { class: 'hint', text: (p.remote ? 'Works at home and away while the Tailscale app is on. ' : 'Home Wi-Fi only. ') +
+        'The first time, Windows may ask whether Uniq may use private networks: allow it. On the iPhone: Share → Add to Home Screen for the app icon.' }),
       el('button', { class: 'btn sm', text: 'New link', onclick: function () {
         Core.post('/api/phone', { on: true, newToken: true }).then(function (r) { if (r.ok) { drawPhone(g, r.data); toast('New link made. Phones with the old one are logged out.'); } });
       } })
     ])]));
+    // away from home: the always-on Pi relays Uniq over Tailscale, with https
+    if (p.remote) {
+      g.appendChild(settingRow('Away from home', 'Through the Pi on Tailscale: ' + p.remote, el('button', { class: 'btn sm', text: 'Remove', onclick: function () {
+        Core.post('/api/phone', { remote: '' }).then(function (r) { if (r.ok) drawPhone(g, r.data); });
+      } })));
+      return;
+    }
+    g.appendChild(settingRow('Away from home', 'Use the always-on Pi with Tailscale. It also makes the link https, so the mic and notifications work on the phone.', el('span', { class: 'badge', text: 'off' })));
+    if (p.piCommand) {
+      g.appendChild(el('p', { class: 'hint', text: '1. Run this once on the Pi. It installs a small relay and points Tailscale Serve at it (port 8443, so nothing you already serve changes):' }));
+      g.appendChild(copyLine(p.piCommand));
+    }
+    var rin = el('input', { class: 'text-in', placeholder: 'https://pi.your-tailnet.ts.net:8443', 'aria-label': 'Address the Pi printed' });
+    var save = el('button', { class: 'btn primary', text: 'Save', onclick: function () {
+      Core.post('/api/phone', { remote: rin.value }).then(function (r) {
+        if (!r.ok) { toast((r.data && r.data.error) || 'Not saved', { bad: true }); return; }
+        drawPhone(g, r.data); toast('Saved. Scan the new code once on the phone.');
+      });
+    } });
+    g.appendChild(el('p', { class: 'hint', text: '2. Paste the https address it prints:' }));
+    g.appendChild(el('div', { class: 'core-form remote-form' }, [rin, save]));
   }
   function copyLine(text, label) {
     var b = el('button', { class: 'btn sm', text: 'Copy', onclick: function () { copyText(text); toast('Copied'); } });
@@ -1775,9 +1797,10 @@
   function boot() {
     var res = S.load();
     state = S.get();
-    // opened from the phone QR code: keep the token, drop it from the address bar
-    var tok = /^#token=([A-Za-z0-9_-]+)/.exec(location.hash);
-    if (tok) { state.settings.coreToken = tok[1]; S.save(); history.replaceState(null, '', location.pathname + '#/'); }
+    // opened from the phone QR code (?t=token). The token stays in the address on
+    // purpose: iOS starts a home-screen app from the address it was added from.
+    var tok = /[?&]t=([A-Za-z0-9_-]+)/.exec(location.search) || /^#token=([A-Za-z0-9_-]+)/.exec(location.hash);
+    if (tok) { state.settings.coreToken = tok[1]; S.save(); if (/^#token=/.test(location.hash)) history.replaceState(null, '', location.pathname + location.search + '#/'); }
     document.body.dataset.mode = state.mode;
     if (WP) {
       WP.init($('#wallpaper'));

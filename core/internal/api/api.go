@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io/fs"
 	"net"
 	"net/http"
 	"regexp"
@@ -37,8 +38,10 @@ type Server struct {
 	Gates   *safety.Gates
 	Version string
 	Build   string // CI build number ("dev" for local builds)
-	// UI is the app page served at "/" (empty = no page).
-	UI []byte
+	// UI is the app page served at "/" (empty = no page); Files the home-screen
+	// app files next to it (manifest.webmanifest, assets/icons/*).
+	UI    []byte
+	Files fs.FS
 	// Exe is the running binary, for the MCP command shown in Settings.
 	Exe string
 	// Phone serves the app to a phone on the LAN (nil = not offered).
@@ -115,7 +118,7 @@ func (s *Server) phoneGuard(next http.Handler) http.Handler {
 			http.Error(w, "phone access is off", http.StatusServiceUnavailable)
 			return
 		}
-		if origin := r.Header.Get("Origin"); origin != "" && origin != "http://"+r.Host {
+		if origin := r.Header.Get("Origin"); origin != "" && !s.Phone.AllowedOrigin(origin, r.Host, r.Header.Get("X-Forwarded-Host")) {
 			jsonErr(w, http.StatusForbidden, "origin not allowed: "+origin)
 			return
 		}
@@ -146,8 +149,20 @@ func (s *Server) phoneInfo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method == http.MethodPost {
-		var req struct{ On, NewToken bool }
+		var req struct {
+			On, NewToken bool
+			Remote       *string // set only when given
+		}
 		readJSON(r, &req)
+		if req.Remote != nil {
+			in, err := s.Phone.SetRemote(*req.Remote)
+			if err != nil {
+				jsonErr(w, 400, err.Error())
+				return
+			}
+			writeJSON(w, 200, in)
+			return
+		}
 		in, err := s.Phone.Set(req.On, req.NewToken)
 		if err != nil {
 			jsonErr(w, 500, err.Error())
@@ -239,6 +254,21 @@ func (s *Server) guard(next http.Handler) http.Handler {
 
 // page serves the app at "/".
 func (s *Server) page(w http.ResponseWriter, r *http.Request) {
+	if p := r.URL.Path; s.Files != nil && (p == "/manifest.webmanifest" || strings.HasPrefix(p, "/assets/icons/")) {
+		b, err := fs.ReadFile(s.Files, strings.TrimPrefix(p, "/"))
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		ct := "image/png"
+		if strings.HasSuffix(p, ".webmanifest") {
+			ct = "application/manifest+json"
+		}
+		w.Header().Set("Content-Type", ct)
+		w.Header().Set("Cache-Control", "max-age=86400")
+		w.Write(b)
+		return
+	}
 	if r.URL.Path != "/" && r.URL.Path != "/index.html" || len(s.UI) == 0 {
 		http.NotFound(w, r)
 		return

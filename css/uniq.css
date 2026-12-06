@@ -533,6 +533,7 @@ textarea.text-in { resize: vertical; min-height: 64px; font-family: var(--font-m
 .phone-qr code { font: 13px var(--font-mono); }
 .phone-qr .hint { margin: 8px 0 10px; }
 @media (max-width: 560px) { .phone-qr { flex-direction: column; } }
+.remote-form { grid-template-columns: 1fr auto; }
 .copy-line { display: flex; align-items: center; gap: 10px; margin: 0 18px 10px; }
 .copy-line b { font: 600 12px var(--font-mono); min-width: 52px; color: var(--muted); }
 .copy-line code { flex: 1; min-width: 0; font: 12px/1.5 var(--font-mono); background: #111; border: 1px solid var(--border); border-radius: 6px; padding: 7px 9px; color: var(--text); white-space: nowrap; overflow-x: auto; }

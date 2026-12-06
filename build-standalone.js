@@ -40,7 +40,14 @@ console.log('Wrote uniq-standalone.html (' + kb + ' KB) — ' + scripts.length +
 // the same page is built into uniq-core / Uniq.exe, which serve it at http://127.0.0.1:7777/
 fs.mkdirSync(path.join(DIR, 'core', 'internal', 'webui'), { recursive: true });
 fs.writeFileSync(path.join(DIR, 'core', 'internal', 'webui', 'index.html'), html);
-console.log('Wrote core/internal/webui/index.html');
+// home-screen app files, served next to the page
+fs.mkdirSync(path.join(DIR, 'core', 'internal', 'webui', 'assets', 'icons'), { recursive: true });
+fs.copyFileSync(path.join(DIR, 'manifest.webmanifest'), path.join(DIR, 'core', 'internal', 'webui', 'manifest.webmanifest'));
+for (const f of ['icon-180.png', 'icon-192.png', 'icon-512.png']) {
+  fs.copyFileSync(path.join(DIR, 'assets', 'icons', f), path.join(DIR, 'core', 'internal', 'webui', 'assets', 'icons', f));
+}
+console.log('Wrote core/internal/webui/index.html (+ manifest and icons)');
 // sanity: no leftover external refs
-const leftover = (html.match(/(href|src)="(css|js|assets)\//g) || []);
+// assets/icons is fine: uniq-core serves the home-screen icon next to the page
+const leftover = (html.match(/(href|src)="(css|js|assets\/(?!icons\/))/g) || []);
 if (leftover.length) { console.error('WARNING: leftover external refs:', leftover); process.exit(1); }

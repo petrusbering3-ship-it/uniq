@@ -27,6 +27,8 @@ var Seed = []SaveRequest{
 	{Kind: Fact, Subject: "mgmt", Key: "role", Value: "Management laptop. Runs the Uniq app and uniq-core. Not part of the RAM pool"},
 	// pi
 	{Kind: Fact, Subject: "pi", Key: "role", Value: "Always-on Raspberry Pi. Runs Tailscale"},
+	{Kind: Decision, Subject: "pi", Key: "uniq-relay", Value: "uniq-core relay on 127.0.0.1:7779 forwards to the laptop's phone listener (:7778); tailscale serve --https=8443 fronts it. Installed with `sudo uniq-core relay install -to <laptop-ip>`",
+		Why: "Tailscale Serve only proxies to the Pi itself; 8443 leaves 443 free for anything else on the Pi"},
 	{Kind: Fact, Subject: "network", Key: "tailscale", Value: "Tailscale is already set up, on the always-on Raspberry Pi",
 		Why: "Use it for remote access (phone away from home, https) instead of proposing new tools"},
 	// network

@@ -43,7 +43,9 @@ After that Uniq lives in the tray and runs uniq-core inside it:
 
 It keeps itself up to date: every push to `main` is built by GitHub Actions into a release, and `uniq.exe` installs new builds when it is idle (tray → Update automatically, or Check for updates).
 
-**Phone:** Settings → Phone → on, then scan the QR code with the phone (same Wi-Fi). The link carries a private token; New link logs old phones out. Setup and the phone settings only work on the laptop.
+**Phone:** Settings → Phone → on, then scan the QR code with the phone. The link carries a private token; New link logs old phones out. Setup and the phone settings only work on the laptop. On the iPhone, Share → Add to Home Screen gives a full-screen app with the Uniq icon.
+
+**Away from home:** the always-on Pi with Tailscale relays Uniq. Settings → Phone shows one command to run on the Pi: it installs `uniq-core relay` (forwards to the laptop) and points `tailscale serve` at it on port 8443, so nothing already served on 443 changes. Paste the https address it prints into Settings. The QR code then uses that address: it works anywhere the phone runs Tailscale, and being https, the mic and notifications work too. Give the laptop a fixed IP (DHCP reservation) so the relay keeps finding it.
 
 `uniq.exe` also takes every uniq-core command (`uniq.exe mem context`, `uniq.exe mcp`). Use `--portable` to run it without installing.
 
