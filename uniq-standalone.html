@@ -3370,6 +3370,12 @@ window.UNIQ_HANDS = {"cols": 240, "rows": 80, "rowsData": ["00000000000000000000
       g.appendChild(settingRow('Away from home', 'Through the Pi on Tailscale: ' + p.remote, el('button', { class: 'btn sm', text: 'Remove', onclick: function () {
         Core.post('/api/phone', { remote: '' }).then(function (r) { if (r.ok) drawPhone(g, r.data); });
       } })));
+      // the Pi fetches a backup of memory, chats and settings once a day
+      var lb = p.lastBackup && p.lastBackup.indexOf('0001-') !== 0 ? new Date(p.lastBackup) : null;
+      var fresh = lb && Date.now() - lb.getTime() < 48 * 3600 * 1000;
+      g.appendChild(settingRow('Nightly backup', lb ? 'Last copy on the Pi: ' + lb.toLocaleString() : 'No copy on the Pi yet. If you set the Pi up before backups existed, run this on it once more:',
+        el('span', { class: 'badge' + (fresh ? ' on' : ''), text: fresh ? 'on' : lb ? 'old' : 'off' })));
+      if (!fresh && p.piCommand) g.appendChild(copyLine(p.piCommand));
       return;
     }
     g.appendChild(settingRow('Away from home', 'Use the always-on Pi with Tailscale. It also makes the link https, so the mic and notifications work on the phone.', el('span', { class: 'badge', text: 'off' })));

@@ -47,6 +47,10 @@ It keeps itself up to date: every push to `main` is built by GitHub Actions into
 
 **Away from home:** the always-on Pi with Tailscale relays Uniq. Settings → Phone shows one command to run on the Pi: it installs `uniq-core relay` (forwards to the laptop) and points `tailscale serve` at it on port 8443, so nothing already served on 443 changes. Paste the https address it prints into Settings. The QR code then uses that address: it works anywhere the phone runs Tailscale, and being https, the mic and notifications work too. Give the laptop a fixed IP (DHCP reservation) so the relay keeps finding it.
 
+**Notifications:** Settings → Notifications turns on Web Push for that phone. An answer keeps being written on uniq-core when the page goes away (phone locked, tab closed); the phone gets a notification when it is done, and the page picks the whole answer up when it comes back.
+
+**Backup:** the same Pi command sets a backup token. Once a day the relay fetches a zip of the data folder's JSON files (memory, chats, tasks, settings) from `/api/backup` and keeps the last 14 in `/var/lib/private/uniq-relay`. Check shows when the last one was. `uniq-core restore <zip>` (or `uniq.exe restore <zip>`, with Uniq quit) puts one back and keeps the replaced files as `*.before-restore`.
+
 `uniq.exe` also takes every uniq-core command (`uniq.exe mem context`, `uniq.exe mcp`). Use `--portable` to run it without installing.
 
 ## uniq-core

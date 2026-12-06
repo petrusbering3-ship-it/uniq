@@ -40,6 +40,8 @@ type Deps struct {
 	MCP func() (bool, string)
 	// Remote is the Tailscale address through the Pi ("" = not set up).
 	Remote string
+	// LastBackup is when the Pi last fetched the nightly backup (zero = never).
+	LastBackup time.Time
 	// Ping times one TCP connect (nil = no network delay row).
 	Ping func(ctx context.Context, addr string) (time.Duration, bool)
 	// SpeedTest has the loaded model write a short answer and returns its
@@ -271,7 +273,25 @@ func laptop(ctx context.Context, cfg *config.Config, d Deps) []Result {
 		}
 		rs = append(rs, r)
 	}
+	if d.Remote != "" {
+		rs = append(rs, backupRow(me, d.LastBackup, time.Now()))
+	}
 	return rs
+}
+
+// backupRow: the Pi should have fetched a copy in the last two days.
+func backupRow(me string, last, now time.Time) Result {
+	r := Result{Machine: me, What: "nightly backup on the Pi", OK: !last.IsZero() && now.Sub(last) < 48*time.Hour}
+	if r.OK {
+		r.What += " (last " + last.Format("Jan 2 15:04") + ")"
+		return r
+	}
+	r.Detail = "never"
+	if !last.IsZero() {
+		r.Detail = "last one " + last.Format("Jan 2 15:04")
+	}
+	r.Fix = "Phone access must be on here. Run the Pi command from Settings → Phone on the Pi again; then on the Pi: journalctl -u uniq-relay"
+	return r
 }
 
 // delay is the middle of five connect times, in milliseconds.

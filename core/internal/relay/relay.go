@@ -24,6 +24,7 @@ const (
 	DefaultListen = "127.0.0.1:7779"
 	DefaultHTTPS  = 8443 // not 443, so whatever the Pi already serves there stays
 	unitPath      = "/etc/systemd/system/uniq-relay.service"
+	envPath       = "/etc/uniq-relay.env" // the backup token, root-only
 )
 
 // Handler forwards everything to target (http://laptop:7778), streaming
@@ -79,8 +80,13 @@ func Run(ctx context.Context, listen string, target *url.URL) error {
 	return nil
 }
 
-// Unit is the systemd service that keeps the relay running on the Pi.
-func Unit(exe, listen string, target *url.URL) string {
+// Unit is the systemd service that keeps the relay running on the Pi. With
+// backups, the token comes from envPath and copies go to /var/lib/uniq-relay.
+func Unit(exe, listen string, target *url.URL, backups bool) string {
+	extra := ""
+	if backups {
+		extra = "EnvironmentFile=" + envPath + "\nStateDirectory=uniq-relay\nStateDirectoryMode=0700\n"
+	}
 	return `[Unit]
 Description=Uniq relay: Tailscale Serve -> Uniq on the laptop
 After=network-online.target tailscaled.service
@@ -91,7 +97,7 @@ ExecStart=` + exe + ` relay -listen ` + listen + ` -to ` + target.String() + `
 Restart=always
 RestartSec=3
 DynamicUser=yes
-
+` + extra + `
 [Install]
 WantedBy=multi-user.target
 `
@@ -99,7 +105,7 @@ WantedBy=multi-user.target
 
 // Install sets up the relay service and Tailscale Serve, and returns the https
 // address to paste into Uniq. Run as root on the Pi.
-func Install(exe, listen string, target *url.URL, httpsPort int) (string, error) {
+func Install(exe, listen string, target *url.URL, httpsPort int, backupToken string) (string, error) {
 	if os.Geteuid() != 0 {
 		return "", errors.New("run it with sudo")
 	}
@@ -107,7 +113,12 @@ func Install(exe, listen string, target *url.URL, httpsPort int) (string, error)
 	if err != nil {
 		return "", errors.New("tailscale is not installed on this machine")
 	}
-	if err := os.WriteFile(unitPath, []byte(Unit(exe, listen, target)), 0o644); err != nil {
+	if backupToken != "" {
+		if err := os.WriteFile(envPath, []byte("UNIQ_BACKUP_TOKEN="+backupToken+"\n"), 0o600); err != nil {
+			return "", err
+		}
+	}
+	if err := os.WriteFile(unitPath, []byte(Unit(exe, listen, target, backupToken != "")), 0o644); err != nil {
 		return "", err
 	}
 	for _, a := range [][]string{{"daemon-reload"}, {"enable", "--now", "uniq-relay"}, {"restart", "uniq-relay"}} {

@@ -3,6 +3,7 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"crypto/subtle"
 	"encoding/json"
@@ -16,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"uniq/internal/backup"
 	"uniq/internal/chats"
 	"uniq/internal/check"
 	"uniq/internal/cluster"
@@ -127,6 +129,14 @@ func (s *Server) phoneGuard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if s.Phone == nil || s.Phone.Token() == "" {
 			http.Error(w, "phone access is off", http.StatusServiceUnavailable)
+			return
+		}
+		if r.URL.Path == backup.Path { // the Pi's nightly backup: its own token
+			if !s.Phone.CheckBackup(r.Header.Get(backup.Header)) {
+				jsonErr(w, http.StatusUnauthorized, "wrong backup token: run the Pi command from Settings → Phone again")
+				return
+			}
+			s.serveBackup(w, r)
 			return
 		}
 		if origin := r.Header.Get("Origin"); origin != "" && !s.Phone.AllowedOrigin(origin, r.Host) {
@@ -303,6 +313,18 @@ func (s *Server) setupInfo(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, nodesetup.GetInfo(s.Cfg, s.Exe))
 }
 
+// serveBackup zips the data folder for the Pi.
+func (s *Server) serveBackup(w http.ResponseWriter, r *http.Request) {
+	var buf bytes.Buffer
+	if _, err := backup.Zip(s.Cfg.DataDir, &buf); err != nil {
+		jsonErr(w, 500, err.Error())
+		return
+	}
+	w.Header().Set("Content-Type", "application/zip")
+	w.Write(buf.Bytes())
+	s.Phone.BackupDone(time.Now())
+}
+
 // checkAll is the Check button: every machine, what is broken, what fixes it.
 func (s *Server) checkAll(w http.ResponseWriter, r *http.Request) {
 	if !method(w, r, "POST") {
@@ -317,7 +339,8 @@ func (s *Server) checkAll(w http.ResponseWriter, r *http.Request) {
 		d.MCP = func() (bool, string) { return st.MCP.Registered, st.MCP.Message }
 	}
 	if s.Phone != nil {
-		d.Remote = s.Phone.Info().Remote
+		in := s.Phone.Info()
+		d.Remote, d.LastBackup = in.Remote, in.LastBackup
 	}
 	if s.Cluster != nil {
 		for _, m := range s.Cluster.Status().Models {

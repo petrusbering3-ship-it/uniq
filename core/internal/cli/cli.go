@@ -5,6 +5,7 @@
 //	uniq-core mcp                            shared memory as an MCP server on stdio
 //	uniq-core mem ...                        read and write shared memory from a shell
 //	uniq-core init    [-config uniq.json]   write an example config
+//	uniq-core restore <backup.zip>          put a backup from the Pi back
 //	uniq-core version
 package cli
 
@@ -22,9 +23,11 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"uniq/internal/api"
+	"uniq/internal/backup"
 	"uniq/internal/chats"
 	"uniq/internal/cluster"
 	"uniq/internal/config"
@@ -66,6 +69,8 @@ func Main(args []string) error {
 		err = initConfig(args)
 	case "relay":
 		err = runRelay(args)
+	case "restore":
+		err = restore(args)
 	case "version", "-v", "--version":
 		fmt.Println("uniq-core", Version, "build", Build)
 	case "help", "-h", "--help":
@@ -80,7 +85,7 @@ func Main(args []string) error {
 // IsCommand reports whether name is a uniq-core subcommand.
 func IsCommand(name string) bool {
 	switch name {
-	case "serve", "mcp", "mem", "memory", "init", "relay", "version", "-v", "--version", "help", "-h", "--help":
+	case "serve", "mcp", "mem", "memory", "init", "relay", "restore", "version", "-v", "--version", "help", "-h", "--help":
 		return true
 	}
 	return false
@@ -101,6 +106,7 @@ func usage() {
   init   [-config uniq.json]        write an example config
   relay install -to <laptop-ip>     on the Pi: phone access from anywhere via Tailscale
   relay -to <laptop-ip>             run the relay in the foreground
+  restore <backup.zip>              put a backup from the Pi back (quit Uniq first)
   version
 
 Memory lives in UNIQ_DATA (default %APPDATA%\uniq or ~/.local/share/uniq).
@@ -440,17 +446,27 @@ func runRelay(args []string) error {
 	to := fs.String("to", "", "the laptop running Uniq, e.g. 192.168.1.20 (port 7778)")
 	listen := fs.String("listen", relay.DefaultListen, "where the relay listens (Tailscale Serve points here)")
 	httpsPort := fs.Int("https", relay.DefaultHTTPS, "https port Tailscale Serve uses")
+	backupToken := fs.String("backup-token", os.Getenv("UNIQ_BACKUP_TOKEN"), "fetch a nightly backup of Uniq's data with this token")
+	backupDir := fs.String("backup-dir", os.Getenv("STATE_DIRECTORY"), "where backups go (systemd sets STATE_DIRECTORY)")
 	fs.Parse(args)
 	target, err := relay.ParseTarget(*to)
 	if err != nil {
 		return err
 	}
 	if !install {
-		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
+		if *backupToken != "" {
+			dir := *backupDir
+			if dir == "" {
+				dir = "uniq-backups"
+			}
+			log.Printf("backups of %s go to %s", target, dir)
+			go backup.Loop(ctx, target, *backupToken, dir)
+		}
 		return relay.Run(ctx, *listen, target)
 	}
-	addr, err := relay.Install(exePath(), *listen, target, *httpsPort)
+	addr, err := relay.Install(exePath(), *listen, target, *httpsPort, *backupToken)
 	if err != nil {
 		return err
 	}
@@ -459,6 +475,34 @@ func runRelay(args []string) error {
 	fmt.Println("  " + addr)
 	fmt.Println()
 	fmt.Println("Paste that address into Uniq: Settings > Phone > Away from home.")
+	if *backupToken != "" {
+		fmt.Println("Nightly backups of Uniq's data go to /var/lib/private/uniq-relay (the last 14).")
+	}
+	return nil
+}
+
+// restore puts a backup zip (copied from the Pi's /var/lib/private/uniq-relay)
+// back into the data folder. Uniq must not be running, or it writes over it.
+func restore(args []string) error {
+	fs := flag.NewFlagSet("restore", flag.ExitOnError)
+	cfgPath := fs.String("config", "uniq.json", "config file")
+	fs.Parse(args)
+	if fs.NArg() != 1 {
+		return errors.New("usage: uniq-core restore <backup.zip>")
+	}
+	cfg, err := config.Load(*cfgPath)
+	if err != nil {
+		return err
+	}
+	if c, err := net.DialTimeout("tcp", cfg.Listen, time.Second); err == nil {
+		c.Close()
+		return fmt.Errorf("Uniq is running (%s answers): quit it from the tray first", cfg.Listen)
+	}
+	done, err := backup.Restore(fs.Arg(0), cfg.DataDir)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("restored %s into %s (the old files are kept as *.before-restore)\n", strings.Join(done, ", "), cfg.DataDir)
 	return nil
 }
 

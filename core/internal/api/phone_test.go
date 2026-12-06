@@ -1,6 +1,7 @@
 package api
 
 import (
+	"archive/zip"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"uniq/internal/backup"
 	"uniq/internal/phone"
 )
 
@@ -168,5 +170,64 @@ func TestPhoneThroughTailscale(t *testing.T) {
 	r, _ := http.DefaultClient.Do(req)
 	if r.StatusCode != 200 {
 		t.Fatalf("through the Pi: %d", r.StatusCode)
+	}
+}
+
+// The Pi fetches the nightly backup with its own token, never the phone's.
+func TestBackupForThePi(t *testing.T) {
+	_, s, _ := setup(t)
+	s.Phone = phone.New(s.Cfg.DataDir)
+	s.Phone.Port = 0
+	s.Phone.IPs = func() []string { return []string{"10.0.0.2"} }
+	s.Phone.Handler = s.PhoneHandler()
+	in, _ := s.Phone.Set(true, false)
+	defer s.Phone.Set(false, false)
+	phoneTok := tokenOf(in.URL)
+	i := strings.Index(in.PiCmd, "-backup-token ")
+	if i < 0 {
+		t.Fatalf("Pi command has no backup token: %s", in.PiCmd)
+	}
+	backupTok := in.PiCmd[i+len("-backup-token "):]
+	ph := httptest.NewServer(s.PhoneHandler())
+	defer ph.Close()
+
+	get := func(tok string) (*http.Response, []byte) {
+		req, _ := http.NewRequest("GET", ph.URL+backup.Path, nil)
+		if tok != "" {
+			req.Header.Set(backup.Header, tok)
+		}
+		r, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := io.ReadAll(r.Body)
+		r.Body.Close()
+		return r, b
+	}
+	for _, bad := range []string{"", phoneTok, "x"} {
+		if r, _ := get(bad); r.StatusCode != 401 {
+			t.Fatalf("token %q: status %d", bad, r.StatusCode)
+		}
+	}
+	if !s.Phone.Info().LastBackup.IsZero() {
+		t.Fatal("no backup yet")
+	}
+	r, b := get(backupTok)
+	if r.StatusCode != 200 || r.Header.Get("Content-Type") != "application/zip" {
+		t.Fatalf("status %d %s", r.StatusCode, r.Header.Get("Content-Type"))
+	}
+	zr, err := zip.NewReader(bytes.NewReader(b), int64(len(b)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, f := range zr.File {
+		found = found || f.Name == "phone.json"
+	}
+	if !found {
+		t.Fatalf("zip has %d files, no phone.json", len(zr.File))
+	}
+	if s.Phone.Info().LastBackup.IsZero() {
+		t.Fatal("LastBackup not set")
 	}
 }

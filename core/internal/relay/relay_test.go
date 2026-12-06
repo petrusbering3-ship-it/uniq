@@ -90,7 +90,12 @@ func TestDNSNameAndUnit(t *testing.T) {
 		t.Fatal("empty name accepted")
 	}
 	u, _ := ParseTarget("192.168.1.20")
-	if unit := Unit("/usr/local/bin/uniq-core", DefaultListen, u); !strings.Contains(unit, "ExecStart=/usr/local/bin/uniq-core relay -listen 127.0.0.1:7779 -to http://192.168.1.20:7778") {
+	if unit := Unit("/usr/local/bin/uniq-core", DefaultListen, u, false); !strings.Contains(unit, "ExecStart=/usr/local/bin/uniq-core relay -listen 127.0.0.1:7779 -to http://192.168.1.20:7778") || strings.Contains(unit, "StateDirectory") {
+		t.Fatal(unit)
+	}
+	// with backups: the token from a root-only file, never in the unit itself
+	unit := Unit("/usr/local/bin/uniq-core", DefaultListen, u, true)
+	if !strings.Contains(unit, "EnvironmentFile=/etc/uniq-relay.env\nStateDirectory=uniq-relay\n") || strings.Contains(unit, "backup-token") {
 		t.Fatal(unit)
 	}
 }

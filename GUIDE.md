@@ -1,6 +1,6 @@
 # Uniq setup guide
 
-The order matters: Windows laptop first, then pc and laptop, then the box last, then the Pi.
+The order: Windows laptop first, then the box (so its model downloads start early), then pc and laptop, then the Pi.
 
 ## What to download
 
@@ -8,12 +8,14 @@ The order matters: Windows laptop first, then pc and laptop, then the box last, 
 |---|---|---|
 | Debian netinst ISO (amd64) | https://cdimage.debian.org/debian-cd/current/amd64/iso-cd/ (take `debian-*-amd64-netinst.iso`) | Ventoy USB |
 | Uniq for Windows | https://github.com/petrusbering3-ship-it/uniq/releases/latest/download/uniq.exe | Windows laptop |
-| Big model (16.8 GB) | https://huggingface.co/huihui-ai/Huihui-Qwen3.8-27B-abliterated-GGUF, file `Huihui-Qwen3.8-27B-abliterated-Q4_K.gguf` | **Nothing to do**: the box downloads it itself |
-| Small model (5 GB) | https://huggingface.co/Qwen/Qwen3-8B-GGUF, file `Qwen3-8B-Q4_K_M.gguf` | **Nothing to do**: the box downloads it itself |
+| Qwen 8B, small (5 GB) | https://huggingface.co/Qwen/Qwen3-8B-GGUF, file `Qwen3-8B-Q4_K_M.gguf` | **Nothing to do**: the box downloads it |
+| Qwen 27B, big (16.8 GB) | https://huggingface.co/huihui-ai/Huihui-Qwen3.8-27B-abliterated-GGUF, file `Huihui-Qwen3.8-27B-abliterated-Q4_K.gguf` | **Nothing to do** |
+| Gemma 4 26B, fast MoE (16.8 GB) | https://huggingface.co/mradermacher/Huihui-gemma-4-26B-A4B-it-abliterated-i1-GGUF, file `Huihui-gemma-4-26B-A4B-it-abliterated.i1-Q4_K_M.gguf` | **Nothing to do** |
+| Qwen 27B fast (12.1 GB) | same repo as the big one, file `Huihui-Qwen3.8-27B-abliterated-GSQ-RCO-IQ3_S-mtp.gguf` | **Nothing to do** |
 
-You don't download the models by hand. The links are only so you know what runs. The box fetches both into `/var/lib/uniq/models` the first time each one starts.
+You don't download the models by hand. The box's setup starts downloading all four (about 51 GB) into `/var/lib/uniq/models` in the background, small first. See how far it is with `uniq-fetch-model --status` on the box.
 
-**Disk space:** the box needs at least 60 GB free. The pc's and laptop's Debian need about 25 GB each.
+**Disk space:** the box needs about 70 GB free. The pc's and laptop's Debian need about 25 GB each.
 
 ## 1. Windows laptop
 
@@ -53,11 +55,9 @@ su -
 4. Paste that node's command from **Settings → Setup** in Uniq.
 
 **Order:**
-1. **pc.** It installs the NVIDIA driver and then asks you to reboot. Reboot into Debian and paste the same command again. The second run builds llama.cpp with CUDA, which takes about 20–40 minutes.
-2. **laptop.**
-3. **box, last.** Its command has `--head` in it, so it starts the small model, which needs the laptop to be ready.
-   - The first start downloads 5 GB, so give it a while.
-   - The big model (16.8 GB) downloads the first time the pc is up in Debian and Uniq switches to it.
+1. **box.** Its command has `--head` in it. It starts downloading the models straight away. Its model server keeps retrying until the laptop is set up too; that's normal.
+2. **pc.** It installs the NVIDIA driver and then asks you to reboot. Reboot into Debian and paste the same command again. The second run builds llama.cpp with CUDA, which takes about 20–40 minutes.
+3. **laptop.**
 
 Each run ends by printing `Node <name> is ready`. You can run the command again at any time; it skips steps that are already done.
 
@@ -84,9 +84,14 @@ In Uniq, go to **Settings → Check everything**.
 
 The phone needs the Tailscale app, logged in to the same account.
 
+**Notifications:** in Uniq on the phone (opened from the home screen, through the Pi address), go to **Settings → Notifications → Turn on**, then **Send a test**. You get a ping when an answer or task finishes while the phone is locked.
+
+**Backup:** the Pi command also sets up a nightly backup. The Pi fetches Uniq's memory, chats, tasks and settings from the Windows laptop once a day (the next time it is on) and keeps the last 14 in `/var/lib/private/uniq-relay`. Check shows when the last one was. To put one back: copy the zip to the Windows laptop, quit Uniq from the tray, and run `uniq.exe restore <file>.zip`.
+
 ## How it runs day to day
 
 - **pc in Windows (gaming):** Uniq runs the small model on the box and laptop.
 - **pc boots Debian:** after a couple of checks Uniq switches to the big model. It never switches mid-answer.
-- **The tray icon's Model menu:** forces the big or small model, or goes back to Automatic.
+- **Model menu (tray, or the model list in the app):** pick any model, one at a time, or go back to Automatic. The list shows each model's speed once it has been used.
+- **Check:** also runs a quick speed test and shows the network delay to each node.
 - **When something breaks:** use the **Check** button first.

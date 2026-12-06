@@ -118,3 +118,16 @@ func TestSpeedAndDelay(t *testing.T) {
 		t.Fatalf("unused: %+v", r)
 	}
 }
+
+func TestBackupRow(t *testing.T) {
+	now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	if r := backupRow("laptop", time.Time{}, now); r.OK || r.Fix == "" {
+		t.Fatalf("never: %+v", r)
+	}
+	if r := backupRow("laptop", now.Add(-3*24*time.Hour), now); r.OK {
+		t.Fatalf("stale: %+v", r)
+	}
+	if r := backupRow("laptop", now.Add(-10*time.Hour), now); !r.OK || r.Fix != "" {
+		t.Fatalf("fresh: %+v", r)
+	}
+}

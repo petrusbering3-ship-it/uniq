@@ -35,6 +35,9 @@ type saved struct {
 	// Remote is the https address the Pi serves Uniq on through Tailscale
 	// (uniq-core relay install), e.g. https://pi.tail1234.ts.net:8443.
 	Remote string `json:"remote,omitempty"`
+	// Backup is the token the Pi uses to fetch the nightly backup.
+	Backup     string    `json:"backupToken,omitempty"`
+	LastBackup time.Time `json:"lastBackup,omitempty"`
 }
 
 type Info struct {
@@ -48,6 +51,8 @@ type Info struct {
 	IPs   []string `json:"ips"`   // this machine's LAN addresses
 	Port  int      `json:"port"`  //
 	Error string   `json:"error"` // why it is not listening
+	// LastBackup: when the Pi last fetched a backup (zero = never).
+	LastBackup time.Time `json:"lastBackup,omitempty"`
 }
 
 // Manager owns the LAN listener. Handler is what it serves (the API with a
@@ -165,9 +170,13 @@ func (m *Manager) Info() Info {
 	if len(in.IPs) > 0 {
 		in.Local = "http://" + net.JoinHostPort(in.IPs[0], strconv.Itoa(m.Port)) + "/"
 	}
-	in.Remote = m.s.Remote
+	in.Remote, in.LastBackup = m.s.Remote, m.s.LastBackup
 	if len(in.IPs) > 0 {
-		in.PiCmd = PiCommand(in.IPs[0])
+		if m.s.Backup == "" {
+			m.s.Backup = newToken()
+			m.saveLocked()
+		}
+		in.PiCmd = PiCommand(in.IPs[0], m.s.Backup)
 	}
 	// The Tailscale address works at home and away, and is https (mic, notifications).
 	in.Addr = in.Local
@@ -186,11 +195,11 @@ func (m *Manager) Info() Info {
 }
 
 // PiCommand downloads uniq-core for the Pi's CPU from the latest release and
-// installs the relay pointing at this laptop.
-func PiCommand(laptopIP string) string {
+// installs the relay pointing at this laptop, with the nightly backup.
+func PiCommand(laptopIP, backupToken string) string {
 	return `a=$(uname -m); case $a in aarch64) a=arm64;; armv*) a=armv6;; x86_64) a=amd64;; esac; ` +
 		`curl -fsSL -o /tmp/uniq-core https://github.com/petrusbering3-ship-it/uniq/releases/latest/download/uniq-core-linux-$a && ` +
-		`sudo install -m 755 /tmp/uniq-core /usr/local/bin/uniq-core && sudo uniq-core relay install -to ` + laptopIP
+		`sudo install -m 755 /tmp/uniq-core /usr/local/bin/uniq-core && sudo uniq-core relay install -to ` + laptopIP + ` -backup-token ` + backupToken
 }
 
 // SetRemote saves the Tailscale address ("" = none). Only https addresses.
@@ -209,6 +218,22 @@ func (m *Manager) SetRemote(remote string) (Info, error) {
 	err := m.saveLocked()
 	m.mu.Unlock()
 	return m.Info(), err
+}
+
+// CheckBackup compares the Pi's backup token in constant time.
+func (m *Manager) CheckBackup(t string) bool {
+	m.mu.Lock()
+	want := m.s.Backup
+	m.mu.Unlock()
+	return want != "" && subtle.ConstantTimeCompare([]byte(t), []byte(want)) == 1
+}
+
+// BackupDone records that the Pi fetched a backup now.
+func (m *Manager) BackupDone(at time.Time) {
+	m.mu.Lock()
+	m.s.LastBackup = at
+	m.saveLocked()
+	m.mu.Unlock()
 }
 
 // saveLocked writes phone.json; m.mu must be held, so concurrent Set and
