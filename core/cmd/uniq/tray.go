@@ -169,8 +169,9 @@ func check(m *systray.MenuItem, on bool) {
 func (t *trayUI) restart() {
 	t.stop()
 	if err := startDetached(exe(), "--background"); err != nil {
+		// the server is already stopped: say so and leave, not a tray icon that does nothing
 		log.Printf("restart: %v", err)
-		return
+		messageBox("Uniq stopped but could not start again:\n\n"+err.Error()+"\n\nStart it from the Start Menu.", "Uniq", mbError)
 	}
 	t.stop = func() {}
 	systray.Quit()

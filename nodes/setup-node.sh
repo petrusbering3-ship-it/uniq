@@ -351,6 +351,8 @@ delete table inet uniq
 table inet uniq {
   chain input {
     type filter hook input priority -10; policy accept;
+    # the head's llama-server uses its own rpc-server over loopback
+    iifname "lo" accept
     tcp dport { 50052, 50053, 8080 } ip saddr != $LAN drop
     tcp dport { 50052, 50053, 8080 } meta nfproto ipv6 drop
   }
@@ -424,5 +426,5 @@ echo
 if [ "$REBOOT_NEEDED" = 1 ]; then
   echo "Reboot, then run this script again to finish (the GPU build needs the loaded driver)."
 else
-  echo "Node $NAME is ready. Put its IP and MAC ($MAC) in uniq.json on the management laptop."
+  echo "Node $NAME is ready. uniq-core finds it as $NAME.local."
 fi

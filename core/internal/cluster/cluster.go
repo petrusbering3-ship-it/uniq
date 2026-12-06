@@ -69,7 +69,10 @@ type Controller struct {
 	// OnStats is called after every check with fresh node stats (for the live view).
 	OnStats func(map[string]*stats.Node)
 
-	busy    atomic.Int32
+	busy atomic.Int32
+	// tick: one check at a time (the timer, the tray and the API all start
+	// them), so streaks count real checks and known is never raced
+	tick    sync.Mutex
 	mu      sync.Mutex
 	st      Status
 	streaks map[string]*NodeStatus
@@ -151,6 +154,8 @@ func (c *Controller) Run(ctx context.Context) {
 
 // Tick does one check-decide-switch round.
 func (c *Controller) Tick(ctx context.Context) {
+	c.tick.Lock()
+	defer c.tick.Unlock()
 	now := c.Now()
 	var wg sync.WaitGroup
 	type res struct {

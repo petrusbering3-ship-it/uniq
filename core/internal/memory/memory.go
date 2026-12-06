@@ -610,7 +610,7 @@ func Graph(entries []Entry) ([]GraphNode, []GraphLink) {
 		if label == "" {
 			label = e.Value
 			if len(label) > 28 {
-				label = label[:28] + "…"
+				label = strings.ToValidUTF8(label[:28], "") + "…"
 			}
 		}
 		nt := "fact"

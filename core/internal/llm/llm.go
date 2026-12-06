@@ -117,13 +117,20 @@ func (c *Client) Stream(ctx context.Context, r Request, on func(Chunk)) (Usage, 
 					ReasoningContent string `json:"reasoning_content"`
 				} `json:"delta"`
 			} `json:"choices"`
-			Usage   *Usage `json:"usage"`
+			Usage *Usage `json:"usage"`
+			// llama-server reports failures mid-stream this way (context full, model crashed)
+			Error *struct {
+				Message string `json:"message"`
+			} `json:"error"`
 			Timings *struct {
 				PredictedPerSecond float64 `json:"predicted_per_second"`
 			} `json:"timings"`
 		}
 		if json.Unmarshal([]byte(data), &ev) != nil {
 			continue
+		}
+		if ev.Error != nil {
+			return usage, fmt.Errorf("model error: %s", ev.Error.Message)
 		}
 		if ev.Usage != nil {
 			usage.PromptTokens, usage.CompletionTokens = ev.Usage.PromptTokens, ev.Usage.CompletionTokens

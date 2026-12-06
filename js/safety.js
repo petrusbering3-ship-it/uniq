@@ -75,7 +75,10 @@
     ['\\btee\\b', 'Writes to a file'],
     ['\\b(truncate|fallocate)\\b', 'Changes file sizes'],
     ['\\bdocker\\s+(rm|rmi|system\\s+prune|volume\\s+rm)\\b', 'Deletes containers or data'],
-    ['\\bmigrate\\b', 'Runs a database migration']
+    ['\\bmigrate\\b', 'Runs a database migration'],
+    ['(^|[\\s;&|(])(python3?|node|perl|ruby)\\s+(-c|-e|[^-\\s])', 'Runs a script or inline code'],
+    ['\\bfind\\b[^\\n]*\\s-delete\\b', 'Deletes files'],
+    ['\\b(npm|pnpm|yarn)\\s+(run|exec|start|test)\\b|\\b(go|cargo)\\s+run\\b', 'Runs a project\'s scripts']
   ];
 
   function compile(list) {

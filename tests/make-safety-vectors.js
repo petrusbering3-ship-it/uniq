@@ -30,6 +30,7 @@ const cmds = [
   'sed -i s/a/b/ f', 'echo x | tee out', 'docker system prune', 'npx prisma migrate', 'ssh box uptime', 'scp a box:/tmp',
   'mytool --do-stuff', 'FOO=bar make', 'ethtool -s enp3s0 wol g', 'systemctl restart uniq-llama@big', 'wget http://x/model.gguf',
   'ls 2>&1', 'cat a >> b', 'llama-server -m /models/x.gguf',
+  'python3 -c "import os"', 'python3 cleanup.py', 'node -e 1', 'python3 --version', 'find . -name "*.tmp" -delete', 'npm run build', 'go run .',
   ''
 ];
 

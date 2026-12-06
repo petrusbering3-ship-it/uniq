@@ -851,6 +851,67 @@
   "rootReason": null
  },
  {
+  "command": "python3 -c \"import os\"",
+  "mode": "ask",
+  "verdict": "ask",
+  "reasons": [
+   "Runs a script or inline code"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "python3 cleanup.py",
+  "mode": "ask",
+  "verdict": "ask",
+  "reasons": [
+   "Runs a script or inline code"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "node -e 1",
+  "mode": "ask",
+  "verdict": "ask",
+  "reasons": [
+   "Runs a script or inline code"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "python3 --version",
+  "mode": "ask",
+  "verdict": "ask",
+  "reasons": [],
+  "rootReason": null
+ },
+ {
+  "command": "find . -name \"*.tmp\" -delete",
+  "mode": "ask",
+  "verdict": "ask",
+  "reasons": [
+   "Deletes files"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "npm run build",
+  "mode": "ask",
+  "verdict": "ask",
+  "reasons": [
+   "Runs a project's scripts"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "go run .",
+  "mode": "ask",
+  "verdict": "ask",
+  "reasons": [
+   "Runs a project's scripts"
+  ],
+  "rootReason": null
+ },
+ {
   "command": "",
   "mode": "ask",
   "verdict": "block",
@@ -1711,6 +1772,67 @@
   "rootReason": null
  },
  {
+  "command": "python3 -c \"import os\"",
+  "mode": "auto",
+  "verdict": "ask",
+  "reasons": [
+   "Runs a script or inline code"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "python3 cleanup.py",
+  "mode": "auto",
+  "verdict": "ask",
+  "reasons": [
+   "Runs a script or inline code"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "node -e 1",
+  "mode": "auto",
+  "verdict": "ask",
+  "reasons": [
+   "Runs a script or inline code"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "python3 --version",
+  "mode": "auto",
+  "verdict": "run",
+  "reasons": [],
+  "rootReason": null
+ },
+ {
+  "command": "find . -name \"*.tmp\" -delete",
+  "mode": "auto",
+  "verdict": "ask",
+  "reasons": [
+   "Deletes files"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "npm run build",
+  "mode": "auto",
+  "verdict": "ask",
+  "reasons": [
+   "Runs a project's scripts"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "go run .",
+  "mode": "auto",
+  "verdict": "ask",
+  "reasons": [
+   "Runs a project's scripts"
+  ],
+  "rootReason": null
+ },
+ {
   "command": "",
   "mode": "auto",
   "verdict": "block",
@@ -2567,6 +2689,67 @@
   "verdict": "run",
   "reasons": [
    "Runs a program Uniq has no rule for (llama-server)"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "python3 -c \"import os\"",
+  "mode": "bypass",
+  "verdict": "run",
+  "reasons": [
+   "Runs a script or inline code"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "python3 cleanup.py",
+  "mode": "bypass",
+  "verdict": "run",
+  "reasons": [
+   "Runs a script or inline code"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "node -e 1",
+  "mode": "bypass",
+  "verdict": "run",
+  "reasons": [
+   "Runs a script or inline code"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "python3 --version",
+  "mode": "bypass",
+  "verdict": "run",
+  "reasons": [],
+  "rootReason": null
+ },
+ {
+  "command": "find . -name \"*.tmp\" -delete",
+  "mode": "bypass",
+  "verdict": "run",
+  "reasons": [
+   "Deletes files"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "npm run build",
+  "mode": "bypass",
+  "verdict": "run",
+  "reasons": [
+   "Runs a project's scripts"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "go run .",
+  "mode": "bypass",
+  "verdict": "run",
+  "reasons": [
+   "Runs a project's scripts"
   ],
   "rootReason": null
  },

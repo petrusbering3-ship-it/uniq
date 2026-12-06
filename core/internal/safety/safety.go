@@ -101,6 +101,9 @@ var risky = compile([][2]string{
 	{`\b(truncate|fallocate)\b`, "Changes file sizes"},
 	{`\bdocker\s+(rm|rmi|system\s+prune|volume\s+rm)\b`, "Deletes containers or data"},
 	{`\bmigrate\b`, "Runs a database migration"},
+	{`(^|[\s;&|(])(python3?|node|perl|ruby)\s+(-c|-e|[^-\s])`, "Runs a script or inline code"},
+	{`\bfind\b[^\n]*\s-delete\b`, "Deletes files"},
+	{`\b(npm|pnpm|yarn)\s+(run|exec|start|test)\b|\b(go|cargo)\s+run\b`, "Runs a project's scripts"},
 })
 
 var defaultNever = compile(DefaultNever)
@@ -376,10 +379,35 @@ func (g *Gates) Open(command string, now time.Time) *RootGate {
 	return gate
 }
 
+// Get returns a copy of gate id (nil if none): the gate itself is only
+// changed under the lock, through Yes, No and Consume.
 func (g *Gates) Get(id string) *RootGate {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	return g.m[id]
+	if gate := g.m[id]; gate != nil {
+		c := *gate
+		return &c
+	}
+	return nil
+}
+
+// Yes records a yes from menu on gate id; -1 if there is no such gate.
+func (g *Gates) Yes(id, menu string, now time.Time) int {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if gate := g.m[id]; gate != nil {
+		return gate.Yes(menu, now)
+	}
+	return -1
+}
+
+// No refuses gate id.
+func (g *Gates) No(id string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if gate := g.m[id]; gate != nil {
+		gate.No()
+	}
 }
 
 // Consume returns true once if gate id is granted for exactly this command.

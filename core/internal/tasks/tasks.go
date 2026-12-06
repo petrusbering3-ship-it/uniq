@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 )
@@ -95,14 +96,15 @@ func (q *Queue) Add(t Task) (Task, error) {
 	if t.Title == "" {
 		t.Title = t.Prompt + t.Command
 		if len(t.Title) > 60 {
-			t.Title = t.Title[:60] + "…"
+			t.Title = strings.ToValidUTF8(t.Title[:60], "") + "…" // no half letters (æ, ø, å)
 		}
 	}
-	q.list = append(q.list, &t)
+	stored := t // the worker changes the stored copy; t stays ours to return
+	q.list = append(q.list, &stored)
 	if len(q.list) > 200 { // keep the newest 200
 		q.list = q.list[len(q.list)-200:]
 	}
-	q.changed(&t)
+	q.changed(&stored)
 	q.mu.Unlock()
 	select {
 	case q.wake <- struct{}{}:
@@ -180,7 +182,7 @@ func (q *Queue) Run(ctx context.Context) {
 			q.mu.Lock()
 			t.Output += s
 			if len(t.Output) > 200_000 {
-				t.Output = t.Output[len(t.Output)-200_000:]
+				t.Output = strings.ToValidUTF8(t.Output[len(t.Output)-200_000:], "")
 			}
 			q.mu.Unlock()
 		})
@@ -188,7 +190,10 @@ func (q *Queue) Run(ctx context.Context) {
 		delete(q.cancel, t.ID)
 		t.Finished = time.Now()
 		switch {
-		case tctx.Err() != nil && ctx.Err() == nil:
+		case ctx.Err() != nil:
+			// Uniq is shutting down: run it again after the restart
+			t.Status, t.Started, t.Finished, t.Output = Queued, time.Time{}, time.Time{}, ""
+		case tctx.Err() != nil:
 			t.Status = Cancelled
 		case err != nil:
 			t.Status, t.Error = Failed, err.Error()

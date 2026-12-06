@@ -4,6 +4,7 @@ package api
 
 import (
 	"context"
+	"crypto/subtle"
 	"encoding/json"
 	"fmt"
 	"io/fs"
@@ -243,7 +244,7 @@ func (s *Server) guard(next http.Handler) http.Handler {
 			if tok == "" {
 				tok = r.URL.Query().Get("token")
 			}
-			if tok != s.Cfg.Token {
+			if subtle.ConstantTimeCompare([]byte(tok), []byte(s.Cfg.Token)) != 1 {
 				jsonErr(w, http.StatusUnauthorized, "wrong or missing token")
 				return
 			}
@@ -561,7 +562,7 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
 			what = req.Messages[len(req.Messages)-2].Content
 		}
 		if len(what) > 2000 {
-			what = what[:2000] + "…"
+			what = strings.ToValidUTF8(what[:2000], "") + "…"
 		}
 		if what != "" {
 			res, err := s.Mem.Save(memory.SaveRequest{Kind: memory.Note, Subject: "chat", Value: what, Project: "uniq-app", Tags: []string{req.Kind}})
@@ -767,7 +768,7 @@ func (s *Server) rootYes(w http.ResponseWriter, r *http.Request) {
 		jsonErr(w, 404, "no such root request")
 		return
 	}
-	step := g.Yes(req.Menu, time.Now())
+	step := s.Gates.Yes(req.ID, req.Menu, time.Now())
 	writeJSON(w, 200, map[string]any{"id": g.ID, "step": step, "granted": step == 2})
 }
 
@@ -777,9 +778,7 @@ func (s *Server) rootNo(w http.ResponseWriter, r *http.Request) {
 	}
 	var req struct{ ID string }
 	readJSON(r, &req)
-	if g := s.Gates.Get(req.ID); g != nil {
-		g.No()
-	}
+	s.Gates.No(req.ID)
 	writeJSON(w, 200, map[string]bool{"ok": true})
 }
 
