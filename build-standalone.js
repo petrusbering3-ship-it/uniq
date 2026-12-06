@@ -22,7 +22,7 @@ let html = read('index.html');
 html = html.replace(/<link rel="stylesheet" href="css\/uniq\.css">/, `<style>\n${css}\n</style>`);
 
 // scripts in load order (same as index.html)
-const scripts = ['js/hands-data.js', 'js/wallpaper.js', 'js/safety.js', 'js/store.js', 'js/graph3d.js', 'js/app.js'];
+const scripts = ['js/hands-data.js', 'js/wallpaper.js', 'js/safety.js', 'js/store.js', 'js/graph3d.js', 'js/core.js', 'js/app.js'];
 const scriptBlock = scripts.map((s) => {
   // guard against an accidental </script> inside source closing the tag early
   const code = read(s).replace(/<\/script>/g, '<\\/script>');

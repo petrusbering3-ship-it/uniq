@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"uniq/internal/config"
 	"uniq/internal/llm"
@@ -160,5 +161,38 @@ func TestMagicPacket(t *testing.T) {
 	}
 	if _, err := MagicPacket("nope"); err == nil {
 		t.Fatal("bad mac accepted")
+	}
+}
+
+type failExec struct{ fakeExec }
+
+func (f *failExec) Run(ctx context.Context, target, command string, on func(runner.Line)) (int, error) {
+	f.fakeExec.Run(ctx, target, command, on)
+	if strings.Contains(command, "uniq-switch") {
+		return 1, nil
+	}
+	return 1, nil
+}
+
+func TestFailedSwitchBacksOff(t *testing.T) {
+	c, _, up := setup(t)
+	fe := &failExec{}
+	c.ex = fe
+	now := time.Now()
+	c.Now = func() time.Time { return now }
+	up["box"], up["laptop"] = true, true
+	c.Tick(context.Background())
+	c.Tick(context.Background())
+	c.Tick(context.Background())
+	if n := len(fe.switches()); n != 1 {
+		t.Fatalf("should not retry right away, tried %d times", n)
+	}
+	if s := c.Status(); s.LastError == "" || !strings.Contains(s.Waiting, "retrying") {
+		t.Fatalf("%+v", s)
+	}
+	now = now.Add(31 * time.Second)
+	c.Tick(context.Background())
+	if n := len(fe.switches()); n != 2 {
+		t.Fatalf("should retry after the back-off, tried %d", n)
 	}
 }

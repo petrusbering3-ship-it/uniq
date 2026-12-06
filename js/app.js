@@ -8,7 +8,7 @@
  */
 (function () {
   'use strict';
-  var S = window.UniqStore, Safety = window.UniqSafety, WP = window.UniqWallpaper;
+  var S = window.UniqStore, Safety = window.UniqSafety, WP = window.UniqWallpaper, Core = window.UniqCore;
   var $ = function (s, r) { return (r || document).querySelector(s); };
   var state;
 
@@ -115,6 +115,11 @@
 
   // ---- model identity (demo cluster) ----
   function machines() {
+    if (Core.online && Core.cluster && Core.cluster.nodes) {
+      return Core.cluster.nodes.map(function (n) {
+        return { id: n.name, name: n.name, status: n.state === 'up' ? 'online' : n.state === 'windows' ? 'windows' : n.state === 'partial' ? 'partial' : 'offline' };
+      });
+    }
     var pcBusy = state.settings.pcInUse;
     return [
       { id: 'pc', name: 'pc', status: pcBusy ? 'gaming' : 'online' },
@@ -123,6 +128,10 @@
     ];
   }
   function activeModel() {
+    if (Core.online) {
+      var c = Core.cluster || {};
+      return { name: c.model || (c.switching ? 'switching…' : 'no model loaded'), note: c.pcInWindows ? 'PC in Windows' : '' };
+    }
     return state.settings.pcInUse && state.settings.autoSwitch
       ? { name: 'small model', note: 'PC busy' }
       : { name: 'Qwen 27B', note: '' };
@@ -284,6 +293,7 @@
     if (!running) return;
     running.stopped = true;
     clearInterval(running.timer);
+    if (running.abort) running.abort.abort();
     WP && WP.setSpark(0.25);
     var b = $('.stop-btn'); if (b) b.disabled = true;
     $('#top-stop') && ($('#top-stop').hidden = true);
@@ -330,7 +340,10 @@
     S.save();
     if (location.hash !== '#/chat/' + chat.id) { location.hash = '#/chat/' + chat.id; }
     else { renderChat(chat); }
-    streamReply(chat, planFor(text, chat.kind));
+    chat.autoSteps = 0;
+    syncChat(chat);
+    if (Core.online) streamReal(chat);
+    else streamReply(chat, planFor(text, chat.kind));
   }
 
   function streamReply(chat, plan) {
@@ -384,9 +397,9 @@
 
   // Decide what happens to a proposed command and render the right block.
   function placeCommand(chat, msg, spec) {
-    var machine = spec.kind === 'pentest' ? 'laptop' : 'pc';
-    // pentest scope check first
-    if (spec.kind === 'pentest' && !scopeAllows(spec.command, chat)) {
+    var machine = spec.machine || (spec.kind === 'pentest' ? 'laptop' : 'pc');
+    // pentest scope check first (uniq-core checks it properly when connected)
+    if (spec.kind === 'pentest' && !Core.online && !scopeAllows(spec.command, chat)) {
       msg.blocks.push({ type: 'blocked', reason: 'Target is outside this session\'s authorized scope (' + (chat.scope || 'none set') + '). Add it to the scope to run.', command: spec.command });
       return;
     }
@@ -398,7 +411,7 @@
     } else if (verdict.verdict === 'ask') {
       msg.blocks.push({ type: 'approval', command: spec.command, why: spec.why, reasons: verdict.reasons, machine: machine, state: 'pending' });
     } else {
-      msg.blocks.push({ type: 'terminal', machine: machine, how: 'Ran automatically', command: spec.command, lines: fakeRun(spec.command, machine) });
+      execBlock(chat, msg, null, spec.command, machine, 'Ran automatically', {});
     }
   }
   function scopeAllows(cmd, chat) {
@@ -415,6 +428,159 @@
     if (/nmap/.test(cmd)) return [{ t: p, c: 'prompt' }, { t: '22/tcp open ssh' }, { t: '80/tcp open http' }, { t: 'Scan done: 1 host up' }];
     if (/rm /.test(cmd)) return [{ t: p, c: 'prompt' }, { t: 'removed 24 files', c: 'dim' }];
     return [{ t: p, c: 'prompt' }, { t: 'done', c: 'dim' }];
+  }
+
+  // =====================================================================
+  //  REAL MODEL (uniq-core): streaming answers, real commands, agent loop
+  // =====================================================================
+  var lastTps = 0;
+  var MAX_AUTO_STEPS = 8; // agent steps in a row before it waits for you
+
+  // The chat as the model sees it: command output goes back as a user turn.
+  function toLLM(chat) {
+    var out = [];
+    function push(role, content) {
+      if (!content) return;
+      var last = out[out.length - 1];
+      if (last && last.role === role) last.content += '\n\n' + content; else out.push({ role: role, content: content });
+    }
+    chat.messages.forEach(function (m) {
+      if (m.role === 'user') {
+        push('user', (m.text || '') + (m.attachments && m.attachments.length ? '\n[attached: ' + m.attachments.join(', ') + ']' : ''));
+        return;
+      }
+      if (m.streaming) return;
+      var said = [], results = [];
+      (m.blocks || []).forEach(function (b) {
+        if (b.type === 'text') said.push(b.text);
+        else if (b.type === 'terminal') {
+          var lines = (b.lines || []).filter(function (l) { return l.c !== 'prompt'; }).map(function (l) { return l.t; });
+          if (lines.length > 80) lines = lines.slice(0, 20).concat(['… (' + (lines.length - 60) + ' lines cut) …']).concat(lines.slice(-40));
+          said.push('```run ' + b.machine + '\n' + b.command + '\n```');
+          results.push('[output of `' + b.command + '` on ' + b.machine + (b.exit != null ? ', exit ' + b.exit : '') + ']\n' + lines.join('\n'));
+        } else if (b.type === 'approval' || b.type === 'root') {
+          if (b.state === 'ran') return; // the terminal block that follows tells the story
+          said.push('```run ' + b.machine + '\n' + b.command + '\n```');
+          results.push(b.state === 'denied' ? '[the user said no to `' + b.command + '`]' : '[waiting for the user to approve `' + b.command + '`]');
+        } else if (b.type === 'blocked' && b.command) {
+          said.push('```run\n' + b.command + '\n```');
+          results.push('[Uniq refused `' + b.command + '`: ' + b.reason + ']');
+        }
+      });
+      push('assistant', said.join('\n\n'));
+      push('user', results.join('\n\n'));
+    });
+    return out;
+  }
+
+  function streamReal(chat) {
+    var messages = toLLM(chat);
+    var msg = { id: S.uid('m'), role: 'assistant', created: Date.now(), blocks: [], streaming: true };
+    chat.messages.push(msg);
+    renderChat(chat);
+    WP && WP.setSpark(0.95);
+    $('.stop-btn') && ($('.stop-btn').disabled = false);
+    var top = $('#top-stop'); if (top) top.hidden = false;
+    var ctrl = new AbortController();
+    running = { chat: chat, msg: msg, stopped: false, abort: ctrl };
+    renderStatusbar();
+    var think = null, text = null, queued = false;
+    function draw() {
+      if (queued) return; queued = true;
+      requestAnimationFrame(function () { queued = false; if (activeChat() === chat) renderChat(chat, true); });
+    }
+    Core.stream('/api/chat', { chatId: chat.id, kind: chat.kind, scope: chat.scope || '', think: !!state.settings.think, messages: messages }, function (ev) {
+      if (ev.type === 'think') { if (!think) { think = { type: 'thinking', text: '' }; msg.blocks.push(think); } think.text += ev.text; draw(); }
+      else if (ev.type === 'token') { if (!text) { text = { type: 'text', text: '' }; msg.blocks.push(text); } text.text += ev.text; draw(); }
+      else if (ev.type === 'memory') { msg.blocks.push({ type: 'remembered', label: 'Saved to memory', nodeId: ev.entry && ev.entry.id }); draw(); }
+      else if (ev.type === 'done') { msg.model = ev.model; if (ev.usage && ev.usage.tokens_per_second) lastTps = ev.usage.tokens_per_second; }
+      else if (ev.type === 'error') { msg.blocks.push({ type: 'error', text: ev.error }); draw(); }
+    }, ctrl.signal).then(function (r) {
+      if (!r.ok) msg.blocks.push({ type: 'error', text: (r.data && r.data.error) || 'uniq-core did not answer' });
+      var stopped = r.aborted || (running && running.msg === msg ? running.stopped : true);
+      msg.streaming = false;
+      var cmd = null;
+      if (text && (chat.kind === 'agent' || chat.kind === 'pentest')) {
+        var parsed = Core.parseRunBlocks(text.text);
+        if (parsed.blocks.length) {
+          text.text = parsed.text;
+          if (!text.text) msg.blocks.splice(msg.blocks.indexOf(text), 1);
+          cmd = parsed.blocks[0];
+        }
+      }
+      if (!msg.blocks.length) msg.blocks.push({ type: 'text', text: stopped ? '(stopped)' : '(no answer)' });
+      if (running && running.msg === msg) running = null;
+      WP && WP.setSpark(0.25);
+      $('.stop-btn') && ($('.stop-btn').disabled = true);
+      var t = $('#top-stop'); if (t) t.hidden = true;
+      chat.updated = Date.now();
+      if (cmd && !stopped) placeCommand(chat, msg, { command: cmd.command, machine: cmd.machine, kind: chat.kind === 'pentest' ? 'pentest' : 'agent', why: '' });
+      S.save(); if (activeChat() === chat) renderChat(chat); renderRecent(); renderStatusbar();
+      syncChat(chat);
+    });
+  }
+
+  // Run a command (real on uniq-core, simulated in demo mode) and show it as a terminal block.
+  function execBlock(chat, m, after, command, machine, how, opts) {
+    opts = opts || {};
+    var term = { type: 'terminal', machine: machine, how: how, command: command, lines: [] };
+    var at = after ? m.blocks.indexOf(after) + 1 : m.blocks.length;
+    m.blocks.splice(at, 0, term);
+    if (!Core.online) { term.lines = fakeRun(command, machine); S.save(); renderChat(chat, true); return; }
+    term.lines.push({ t: 'uniq@' + machine + ':~$ ' + command, c: 'prompt' });
+    term.running = true;
+    S.save(); renderChat(chat, true);
+    var ctrl = new AbortController();
+    running = { chat: chat, msg: m, stopped: false, abort: ctrl };
+    WP && WP.setSpark(0.7);
+    var top = $('#top-stop'); if (top) top.hidden = false;
+    var queued = false;
+    function draw() { if (queued) return; queued = true; requestAnimationFrame(function () { queued = false; if (activeChat() === chat) renderChat(chat, true); }); }
+    Core.stream('/api/run', {
+      command: command, machine: machine, mode: state.mode, approved: !!opts.approved, gate: opts.gate || '',
+      pentest: chat.kind === 'pentest', scope: chat.scope || '', allowAlways: state.allowAlways
+    }, function (ev) {
+      if (ev.type === 'line') { term.lines.push({ t: ev.text, c: ev.stream === 'err' ? 'err' : '' }); if (term.lines.length > 3000) term.lines.splice(1, 1000, { t: '… (earlier output cut) …', c: 'dim' }); draw(); }
+      else if (ev.type === 'exit') { term.exit = ev.code; term.lines.push({ t: ev.error ? ev.error : 'exit ' + ev.code + ' · ' + (ev.seconds || 0).toFixed(1) + 's', c: ev.code === 0 && !ev.error ? 'dim' : 'err' }); }
+    }, ctrl.signal).then(function (r) {
+      var stopped = r.aborted || !running || running.abort !== ctrl || running.stopped;
+      if (running && running.abort === ctrl) running = null;
+      term.running = false;
+      WP && WP.setSpark(0.25);
+      var t = $('#top-stop'); if (t) t.hidden = true;
+      if (!r.ok) {
+        // uniq-core said no: show why, as the right kind of card
+        var d = r.data || {}, i = m.blocks.indexOf(term);
+        var reasons = (d.verdict && d.verdict.reasons && d.verdict.reasons.length) ? d.verdict.reasons : [d.reason || d.error];
+        if (d.need === 'approval') m.blocks.splice(i, 1, { type: 'approval', command: command, why: '', reasons: reasons, machine: machine, state: 'pending' });
+        else if (d.need === 'root') m.blocks.splice(i, 1, { type: 'root', command: command, reasons: reasons, machine: machine, state: 'pending' });
+        else m.blocks.splice(i, 1, { type: 'blocked', reason: d.reason || d.error || 'uniq-core refused', command: command });
+        S.save(); renderChat(chat, true); return;
+      }
+      if (stopped && term.exit == null) term.lines.push({ t: 'stopped', c: 'err' });
+      chat.updated = Date.now();
+      S.save(); if (activeChat() === chat) renderChat(chat, true); renderStatusbar();
+      syncChat(chat);
+      // agent loop: hand the output back to the model
+      if (!stopped && (chat.kind === 'agent' || chat.kind === 'pentest')) {
+        chat.autoSteps = (chat.autoSteps || 0) + 1;
+        if (chat.autoSteps <= MAX_AUTO_STEPS) streamReal(chat);
+        else toast('Paused after ' + MAX_AUTO_STEPS + ' steps in a row. Reply to let it continue.');
+      }
+    });
+  }
+
+  // Keep uniq-core's copy of the chat current (for search across devices).
+  var syncTimers = {};
+  function syncChat(chat) {
+    if (!Core.online || !chat) return;
+    clearTimeout(syncTimers[chat.id]);
+    syncTimers[chat.id] = setTimeout(function () {
+      Core.put('/api/chats', {
+        id: chat.id, title: chat.title, kind: chat.kind, scope: chat.scope || '', updated: chat.updated,
+        messages: chat.messages.map(function (m) { return { role: m.role, text: m.role === 'user' ? m.text : plain(m), created: m.created }; })
+      });
+    }, 600);
   }
 
   // =====================================================================
@@ -499,7 +665,9 @@
       case 'root': return renderRootBlock(chat, m, b);
       case 'blocked':
         return el('div', { class: 'blocked' }, [el('b', { text: 'Blocked. ' }), document.createTextNode(b.reason + ' '),
-          el('code', { text: b.command, style: 'display:block;margin-top:8px;font-size:12px;color:var(--muted)' })]);
+          b.command ? el('code', { text: b.command, style: 'display:block;margin-top:8px;font-size:12px;color:var(--muted)' }) : null]);
+      case 'error':
+        return el('div', { class: 'blocked' }, [el('b', { text: 'Error. ' }), document.createTextNode(b.text)]);
       case 'remembered':
         return el('a', { class: 'chip mem', href: '#/memory' + (b.nodeId ? '?n=' + b.nodeId : ''), html: '&#9733; ' + esc(b.label) + ' &rarr;' });
       default: return el('div');
@@ -529,7 +697,8 @@
   }
   function renderTerm(b) {
     var term = el('div', { class: 'term' });
-    term.appendChild(el('div', { class: 'term-head' }, [el('span', { class: 'dot' }), el('b', { text: b.machine }), el('span', { class: 'spacer' }), el('span', { text: b.how })]));
+    term.appendChild(el('div', { class: 'term-head' }, [el('span', { class: 'dot' + (b.running ? ' live' : '') }), el('b', { text: b.machine }), el('span', { class: 'spacer' }),
+      el('span', { text: b.running ? 'running…' : b.how + (b.exit != null && b.exit !== 0 ? ' · exit ' + b.exit : '') })]));
     var pre = el('pre');
     b.lines.forEach(function (l) { pre.appendChild(el('span', { class: l.c || '', text: l.t + '\n' })); });
     term.appendChild(pre);
@@ -562,9 +731,7 @@
     return card;
   }
   function runApproved(chat, m, b) {
-    var i = m.blocks.indexOf(b);
-    m.blocks.splice(i + 1, 0, { type: 'terminal', machine: b.machine, how: 'You approved', command: b.command, lines: fakeRun(b.command, b.machine) });
-    S.save(); renderChat(chat, true);
+    execBlock(chat, m, b, b.command, b.machine, 'You approved', { approved: true });
   }
   function renderRootBlock(chat, m, b) {
     var card = el('div', { class: 'approval root' + (b.state !== 'pending' ? ' done' : '') });
@@ -594,6 +761,14 @@
         { label: 'Cancel', onClick: function () { b.state = 'denied'; S.save(); renderChat(chat, true); } },
         { label: 'Yes, continue', kind: 'danger', onClick: function () {
           gate.yes('dialog');
+          if (Core.online) {
+            // the same two-menu rule, enforced by uniq-core: request, then yes from this dialog
+            Core.post('/api/root/request', { command: b.command }).then(function (r) {
+              if (!r.ok) { toast(r.data.error || 'uniq-core refused', { bad: true }); return; }
+              gate.serverId = r.data.id;
+              return Core.post('/api/root/yes', { id: r.data.id, menu: 'dialog' });
+            });
+          }
           rootSheet(chat, m, b, gate);
         } }
       ]
@@ -613,7 +788,18 @@
     var go = el('button', { class: 'btn danger', text: 'Allow and run', disabled: true, onclick: function () {
       gate.yes('sheet');
       close();
-      if (gate.granted()) { b.state = 'ran'; var i = m.blocks.indexOf(b); m.blocks.splice(i + 1, 0, { type: 'terminal', machine: b.machine, how: 'You allowed root access', command: b.command, lines: fakeRun(b.command, b.machine) }); S.save(); renderChat(chat, true); toast('Allowed once.'); }
+      if (!gate.granted()) return;
+      b.state = 'ran';
+      if (Core.online && gate.serverId) {
+        Core.post('/api/root/yes', { id: gate.serverId, menu: 'sheet' }).then(function (r) {
+          if (!r.ok || !r.data.granted) { toast('uniq-core did not grant it (expired?). Try again.', { bad: true }); b.state = 'pending'; renderChat(chat, true); return; }
+          execBlock(chat, m, b, b.command, b.machine, 'You allowed root access', { approved: true, gate: gate.serverId });
+          toast('Allowed once.');
+        });
+        return;
+      }
+      execBlock(chat, m, b, b.command, b.machine, 'You allowed root access', { approved: true });
+      toast('Allowed once.');
     } });
     sheet.appendChild(el('div', { class: 'actions' }, [go, el('button', { class: 'btn', text: 'Cancel', onclick: function () { b.state = 'denied'; close(); S.save(); renderChat(chat, true); } })]));
     ov.appendChild(sheet);
@@ -803,7 +989,8 @@
   }
 
   // ---- memory graph ----
-  var graph = null, graphTab = 'memory';
+  var graph = null, graphTab = 'memory', coreGraph = null;
+  function isCoreNode(node) { return Core.online && graphTab === 'memory' && coreGraph && node && node.details && node.details.kind; }
   function graphData(tab) {
     if (tab === 'memory') return state.memory;
     if (tab === 'chats') {
@@ -888,6 +1075,21 @@
       onFocus: function (node) { if (node) showFocusPill(stage, node); else { var p = $('.focus-pill'); p && p.remove(); } }
     });
     graph.setData(data.nodes, data.links);
+    if (Core.online && graphTab === 'memory') {
+      // the shared memory every project writes to
+      Core.get('/api/memory/graph').then(function (r) {
+        if (!r.ok || !graph || graphTab !== 'memory' || !$('#graph-stage')) return;
+        coreGraph = r.data;
+        data.nodes = r.data.nodes; data.links = r.data.links;
+        graph.setData(r.data.nodes, r.data.links);
+        count.textContent = r.data.nodes.length + ' nodes · ' + r.data.links.length + ' links · shared';
+        clear(legend);
+        var ty = {}; r.data.nodes.forEach(function (n) { ty[n.type] = 1; });
+        Object.keys(ty).forEach(function (t) { var st = (window.Graph3D.STYLE[t]) || { stroke: '#bbb' }; legend.appendChild(el('span', {}, [el('i', { style: 'background:' + (st.fill || 'transparent') + ';border:1px solid ' + st.stroke }), t])); });
+        var mm = location.hash.match(/\?n=([^&]+)/);
+        if (mm) setTimeout(function () { graph.focus(decodeURIComponent(mm[1])); }, 300);
+      });
+    }
 
     // deep link ?n=
     var m = location.hash.match(/\?n=([^&]+)/);
@@ -937,11 +1139,20 @@
     inner.appendChild(el('div', { class: 'type', text: 'editing ' + node.type }));
     var form = el('div', { class: 'edit-form' });
     var label = inputField('Name', node.label);
-    var desc = textField('Short description', node.desc || '');
+    var desc = textField(isCoreNode(node) ? 'Value' : 'Short description', node.desc || '');
+    if (isCoreNode(node)) label.input.disabled = true;
     form.appendChild(label.field); form.appendChild(desc.field);
     inner.appendChild(form);
     panel.querySelector('.foot').replaceWith(el('div', { class: 'foot' }, [
       el('button', { class: 'btn primary', text: 'Save', onclick: function () {
+        if (isCoreNode(node)) {
+          var d = node.details;
+          var save = d.key
+            ? Core.post('/api/memory', { kind: d.kind, subject: d.subject, key: d.key, value: desc.input.value, why: d.why || '', project: 'uniq-app', force: true })
+            : Core.post('/api/memory/forget', { id: node.id }).then(function () { return Core.post('/api/memory', { kind: d.kind, subject: d.subject, value: desc.input.value, project: 'uniq-app' }); });
+          save.then(function (r) { if (r && r.ok === false) toast(r.data.error || 'Could not save', { bad: true }); else { toast('Saved to shared memory'); screenMemory(); } });
+          return;
+        }
         var real = state.memory.nodes.filter(function (n) { return n.id === node.id; })[0];
         if (real) { real.label = label.input.value; real.desc = desc.input.value; }
         node.label = label.input.value; node.desc = desc.input.value;
@@ -954,6 +1165,10 @@
   function textField(label, val) { var input = el('textarea', { text: val }); input.value = val; return { field: el('label', { class: 'field' }, [label, input]), input: input }; }
   function forgetNode(id) {
     if (graphTab !== 'memory') { toast('Only memory nodes can be forgotten here.'); return; }
+    if (Core.online && coreGraph) {
+      Core.post('/api/memory/forget', { id: id }).then(function (r) { if (!r.ok) { toast(r.data.error || 'Could not forget that', { bad: true }); return; } toast('Forgotten'); screenMemory(); });
+      return;
+    }
     state.memory.nodes = state.memory.nodes.filter(function (n) { return n.id !== id; });
     state.memory.links = state.memory.links.filter(function (l) { return l.source !== id && l.target !== id; });
     S.save();
@@ -962,15 +1177,105 @@
     toast('Forgotten');
   }
 
-  // ---- settings ----
-  function screenSettings() {
-    setSessionName('Settings'); clear($('#badges'));
+  // ---- tasks: give it a job, get told when it's done ----
+  var taskKind = 'prompt';
+  function screenTasks() {
+    setSessionName('Tasks'); clear($('#badges'));
     var content = clear($('#content'));
     var inner = el('div', { class: 'content-inner' });
-    inner.appendChild(el('h1', { class: 'page-title', text: 'Settings' }));
+    inner.appendChild(el('h1', { class: 'page-title', text: 'Tasks' }));
+    inner.appendChild(el('p', { class: 'hint', text: 'Queue a job and close the app. Jobs run one at a time on uniq-core, and you get a notification when each one is done.' }));
+    if (!Core.online) {
+      inner.appendChild(el('div', { class: 'empty', html: '<pre>offline</pre>Tasks run on uniq-core, which isn\'t connected. <a href="#/settings" style="color:var(--text)">Connect it in Settings</a>.' }));
+      content.appendChild(inner); buildComposer({ hidden: true }); return;
+    }
+    var form = el('div', { class: 'task-form' });
+    var kinds = el('div', { class: 'kind-switch', role: 'group', 'aria-label': 'Task type', style: 'margin-top:0' });
+    [['prompt', 'Ask the model'], ['command', 'Run a command']].forEach(function (k) {
+      kinds.appendChild(el('button', { 'aria-pressed': String(taskKind === k[0]), text: k[1], onclick: function () { taskKind = k[0]; screenTasks(); } }));
+    });
+    form.appendChild(kinds);
+    var ta = el('textarea', { class: 'text-in', rows: 3, placeholder: taskKind === 'prompt' ? 'e.g. Summarise what changed on the box this week' : 'e.g. df -h', 'aria-label': 'Task' });
+    form.appendChild(ta);
+    var row = el('div', { class: 'task-row' });
+    var mach = el('select', { 'aria-label': 'Machine' });
+    if (taskKind === 'command') {
+      ['local'].concat(((Core.cluster && Core.cluster.nodes) || []).map(function (n) { return n.name; })).forEach(function (n) { mach.appendChild(el('option', { value: n, text: n === 'local' ? 'this laptop' : n })); });
+      row.appendChild(mach);
+      row.appendChild(el('small', { class: 'hint', style: 'margin:0', text: 'Only commands Auto mode runs without asking can be queued.' }));
+    }
+    row.appendChild(el('span', { class: 'spacer' }));
+    row.appendChild(el('button', { class: 'btn primary', text: 'Queue', onclick: function () {
+      var v = ta.value.trim(); if (!v) { ta.focus(); return; }
+      var body = taskKind === 'prompt' ? { kind: 'prompt', prompt: v } : { kind: 'command', command: v, machine: mach.value };
+      Core.post('/api/tasks', body).then(function (r) {
+        if (!r.ok) { toast(r.data.error || 'Could not queue that', { bad: true, ms: 6000 }); return; }
+        toast('Queued'); ta.value = '';
+        if (window.Notification && Notification.permission === 'default') Notification.requestPermission();
+        drawTaskList();
+      });
+    } }));
+    form.appendChild(row);
+    inner.appendChild(form);
+    inner.appendChild(el('div', { class: 'task-list', id: 'task-list' }));
+    content.appendChild(inner);
+    buildComposer({ hidden: true });
+    drawTaskList();
+  }
+  var openTasks = {};
+  function drawTaskList() {
+    var box = $('#task-list'); if (!box) return;
+    Core.get('/api/tasks').then(function (r) {
+      box = $('#task-list'); if (!box) return;
+      clear(box);
+      var list = r.ok ? r.data : [];
+      if (!list.length) { box.appendChild(el('div', { class: 'empty', html: '<pre>[ ]</pre>No tasks yet.' })); return; }
+      list.forEach(function (t) {
+        var item = el('div', { class: 'task ' + t.status });
+        var head = el('div', { class: 'task-head' }, [
+          el('span', { class: 'task-status', text: t.status }),
+          el('b', { text: t.title }),
+          el('span', { class: 'spacer' }),
+          el('small', { text: t.kind === 'command' ? (t.machine || 'local') : 'model' }),
+          el('small', { text: ago(new Date(t.created).getTime()) })
+        ]);
+        if (t.status === 'queued' || t.status === 'running') head.appendChild(el('button', { class: 'btn sm', text: 'Cancel', onclick: function (e) { e.stopPropagation(); Core.post('/api/tasks/cancel', { id: t.id }).then(drawTaskList); } }));
+        head.addEventListener('click', function () { openTasks[t.id] = !openTasks[t.id]; drawTaskList(); });
+        item.appendChild(head);
+        if (openTasks[t.id] || t.status === 'running') {
+          var out = (t.output || '') + (t.error ? '\n' + t.error : '');
+          item.appendChild(el('pre', { class: 'task-out', text: out || (t.status === 'queued' ? 'Waiting for its turn.' : '…') }));
+        }
+        box.appendChild(item);
+      });
+    });
+  }
 
-    // cluster
+  // ---- settings: uniq-core connection ----
+  function coreGroup() {
+    var g = group('Uniq core');
+    var urlIn = el('input', { class: 'text-in', value: state.settings.coreUrl || '', 'aria-label': 'uniq-core address', placeholder: 'http://127.0.0.1:7777' });
+    var tokIn = el('input', { class: 'text-in', type: 'password', value: state.settings.coreToken || '', 'aria-label': 'Token', placeholder: 'Token (only for phone or LAN access)' });
+    var stat = el('span', { class: 'badge' + (Core.online ? ' on' : ''), text: Core.online ? 'connected · v' + ((Core.info && Core.info.version) || '?') : 'not running · demo mode' });
+    var btn = el('button', { class: 'btn primary', text: Core.online ? 'Reconnect' : 'Connect', onclick: function () {
+      state.settings.coreUrl = urlIn.value.trim(); state.settings.coreToken = tokIn.value.trim(); S.save();
+      btn.disabled = true; btn.textContent = 'Connecting…';
+      Core.start(state.settings.coreUrl, state.settings.coreToken).then(function (ok) {
+        toast(ok ? 'Connected to uniq-core' : 'uniq-core is not answering at ' + Core.url + (Core.lastError ? ' (' + Core.lastError + ')' : ''), { bad: !ok });
+        if (document.body.dataset.screen === 'settings') screenSettings();
+      });
+    } });
+    g.appendChild(settingRow('Connection', 'uniq-core runs the real model, real commands and the shared memory. Without it Uniq runs as a demo.', stat));
+    g.appendChild(el('div', { class: 'core-form' }, [urlIn, tokIn, btn]));
+    if (!Core.online) g.appendChild(el('p', { class: 'hint', html: 'Start it on this laptop with <code>uniq-core serve</code>, then press Connect. Try it without the cluster: <code>fakellama</code> stands in for the model.' }));
+    return g;
+  }
+
+  // ---- settings: cluster (real when connected, simulated otherwise) ----
+  function clusterGroup() {
     var g1 = group('Cluster');
+    g1.id = 'cluster-group';
+    if (Core.online) { realCluster(g1); return g1; }
     var ms = el('div', { class: 'machines' });
     [{ n: 'pc', d: 'i5-10400F · RTX 2060 · 16 GB', pct: 72 }, { n: 'box', d: 'Debian · RAM donor', pct: 61 }, { n: 'laptop', d: 'Debian · RAM donor', pct: 44 }, { n: 'control laptop', d: 'Windows · runs this app', pct: 18 }].forEach(function (m, i) {
       var st = i === 0 && state.settings.pcInUse ? 'gaming' : i === 3 ? 'online' : 'online';
@@ -994,7 +1299,46 @@
     }));
     g1.appendChild(toggleRow('Auto-switch model', 'Drop to the small model when the PC is busy, back to the big one when it\'s free.', 'autoSwitch', function () { $('#active-model').textContent = activeModel().name; }));
     g1.appendChild(sliderRow('SSD spillover', 'Last-resort swap if the model doesn\'t fit in RAM.', 'spilloverGB', 0, 8, 1, function (v) { return v + ' GB'; }));
-    inner.appendChild(g1);
+    return g1;
+  }
+  function realCluster(g1) {
+    var c = Core.cluster || { nodes: [] };
+    var ms = el('div', { class: 'machines' });
+    var label = { up: 'In the pool', partial: 'Partly up (one rpc-server down)', windows: 'In Windows: out of the pool', down: 'Offline' };
+    (c.nodes || []).forEach(function (n) {
+      var dot = n.state === 'up' ? 'online' : n.state === 'windows' ? 'gaming' : n.state === 'partial' ? 'busy' : 'off';
+      var card = el('div', { class: 'machine' }, [
+        el('b', {}, [el('span', { class: 'mdot ' + dot }), n.name]),
+        el('small', { text: n.host }),
+        el('small', { text: label[n.state] || n.state })
+      ]);
+      if (n.state !== 'up' && n.canWake) card.appendChild(el('button', { class: 'btn sm', text: 'Wake', onclick: function () {
+        Core.post('/api/cluster/wake', { node: n.name }).then(function (r) { toast(r.ok ? 'Wake-on-LAN packet sent to ' + n.name : (r.data.error || 'Could not wake ' + n.name), { bad: !r.ok }); });
+      } }));
+      ms.appendChild(card);
+    });
+    if (!(c.nodes || []).length) ms.appendChild(el('p', { class: 'hint', text: 'No nodes in uniq.json yet.' }));
+    g1.appendChild(ms);
+    var status = c.switching ? 'switching…' : c.waiting ? c.waiting : c.lastError ? 'error: ' + c.lastError : c.llamaOk ? 'answering' : (c.llamaMsg || 'not loaded');
+    g1.appendChild(settingRow('Model in use', status, el('span', { class: 'badge on', id: 'active-model', text: c.model || 'none' })));
+    var sel = el('select', { 'aria-label': 'Which model' });
+    [['', 'Automatic (follows the PC)'], ['big', 'Always the big model'], ['small', 'Always the small model']].forEach(function (o) { sel.appendChild(el('option', { value: o[0], text: o[1], selected: (c.manual || '') === o[0] ? '' : null })); });
+    sel.addEventListener('change', function () {
+      Core.post('/api/cluster/profile', { profile: sel.value }).then(function (r) { toast(r.ok ? 'Model choice saved' : (r.data.error || 'uniq-core refused'), { bad: !r.ok }); });
+    });
+    g1.appendChild(settingRow('Model choice', 'Automatic loads the big model when the PC is in Debian and the small one when it is in Windows. Never mid-answer.', sel));
+    if (c.lastSwitch && c.lastSwitch.indexOf('0001') !== 0) g1.appendChild(el('p', { class: 'hint', text: 'Last switch: ' + new Date(c.lastSwitch).toLocaleString() }));
+  }
+
+  // ---- settings ----
+  function screenSettings() {
+    setSessionName('Settings'); clear($('#badges'));
+    var content = clear($('#content'));
+    var inner = el('div', { class: 'content-inner' });
+    inner.appendChild(el('h1', { class: 'page-title', text: 'Settings' }));
+
+    inner.appendChild(coreGroup());
+    inner.appendChild(clusterGroup());
 
     // safety
     var g2 = group('Safety');
@@ -1036,7 +1380,7 @@
     g4.appendChild(settingRow('Reset demo data', 'Restore the sample chats, memory and files.', el('button', { class: 'btn danger-outline', text: 'Reset', onclick: function () { dialog({ danger: true, title: 'Reset everything?', body: 'This clears your chats, memory and files and restores the demo data.', buttons: [{ label: 'Cancel' }, { label: 'Reset', kind: 'danger', onClick: function () { S.reset(); state = S.get(); toast('Reset done'); location.hash = '#/'; } }] }); } })));
     inner.appendChild(g4);
 
-    inner.appendChild(el('p', { style: 'color:var(--faint);font-size:12px;text-align:center;margin-top:24px', text: 'Uniq — local build · demo stand-in for the cluster' }));
+    inner.appendChild(el('p', { style: 'color:var(--faint);font-size:12px;text-align:center;margin-top:24px', text: Core.online ? 'Uniq — connected to uniq-core at ' + Core.url : 'Uniq — demo mode · start uniq-core for the real cluster' }));
     content.appendChild(inner);
     buildComposer({ hidden: true });
   }
@@ -1098,13 +1442,15 @@
       cluster.appendChild(el('span', { style: 'display:inline-flex;gap:5px;align-items:center' }, [el('span', { class: 'mdot ' + m.status }), el('span', { text: m.name + ' ' + m.status })]));
     });
     sb.appendChild(cluster);
-    var tps = running ? (activeModel().name === 'Qwen 27B' ? (2 + Math.random() * 2).toFixed(1) : (9 + Math.random() * 6).toFixed(1)) : '0.0';
+    var tps = Core.online ? (lastTps ? lastTps.toFixed(1) : '0.0') : running ? (activeModel().name === 'Qwen 27B' ? (2 + Math.random() * 2).toFixed(1) : (9 + Math.random() * 6).toFixed(1)) : '0.0';
     sb.appendChild(el('span', { class: 'tps hide-sm', text: tps + ' tok/s' }));
     sb.appendChild(el('span', { class: 'spacer' }));
+    sb.appendChild(el('button', { class: 'sb-btn core-chip' + (Core.online ? ' on' : ''), 'aria-label': 'uniq-core connection', title: Core.online ? 'Connected to uniq-core at ' + Core.url : 'Demo mode: uniq-core is not running at ' + Core.url,
+      html: '<span class="mdot ' + (Core.online ? 'online' : 'off') + '"></span> ' + (Core.online ? 'core' : 'demo'), onclick: function () { location.hash = '#/settings'; } }));
     sb.appendChild(el('button', { class: 'sb-btn', 'aria-label': 'Change mode', html: 'mode: <span class="mode-chip">' + cap(state.mode) + '</span>', onclick: function () { location.hash = '#/settings'; } }));
     var am = activeModel();
     sb.appendChild(el('span', { class: 'hide-sm', text: am.name + (am.note ? ' (' + am.note + ')' : '') }));
-    sb.appendChild(el('span', { style: 'color:var(--faint)', text: 'v0.5.2' }));
+    sb.appendChild(el('span', { style: 'color:var(--faint)', text: 'v0.6.0' }));
   }
 
   function renderNav() {
@@ -1116,7 +1462,8 @@
     [['#/new/chat', 'Chats', '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>', 'chats'],
      ['#/new/pentest', 'Pentest', '<path d="M12 2 4 6v6c0 5 3.5 8 8 10 4.5-2 8-5 8-10V6z"/>', 'pentest'],
      ['#/memory', 'Memory graph', '<circle cx="5" cy="6" r="2"/><circle cx="19" cy="7" r="2"/><circle cx="12" cy="17" r="2"/><path d="M7 7l4 9M17 8l-4 8"/>'],
-     ['#/files', 'Files', '<path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M13 2v7h7"/>']
+     ['#/files', 'Files', '<path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M13 2v7h7"/>'],
+     ['#/tasks', 'Tasks', '<path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>']
     ].forEach(function (n) {
       var a = el('a', { class: 'nav-item', href: n[0], html: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">' + n[2] + '</svg> ' + n[1] });
       if (n[3]) a.dataset.category = n[3];
@@ -1196,6 +1543,7 @@
     else if (h.indexOf('#/memory') === 0) { screen = 'memory'; screenMemory(); }
     else if (h.indexOf('#/files') === 0) { screen = 'files'; ensureContent(); screenFiles(); }
     else if (h.indexOf('#/settings') === 0) { screen = 'settings'; ensureContent(); screenSettings(); }
+    else if (h.indexOf('#/tasks') === 0) { screen = 'tasks'; ensureContent(); screenTasks(); }
     else { ensureContent(); notFound(); }
 
     document.body.dataset.screen = screen;
@@ -1296,8 +1644,26 @@
       var hits = [];
       state.chats.forEach(function (c) { if ((c.title + ' ' + c.messages.map(function (m) { return m.text || plain(m); }).join(' ')).toLowerCase().indexOf(q) !== -1) hits.push({ t: c.title, s: 'chat · ' + ago(c.updated), h: '#/' + (c.kind === 'pentest' ? 'pentest' : 'chat') + '/' + c.id }); });
       state.memory.nodes.forEach(function (n) { if ((n.label + ' ' + (n.desc || '')).toLowerCase().indexOf(q) !== -1) hits.push({ t: n.label, s: 'memory · ' + n.type, h: '#/memory?n=' + n.id }); });
-      hits.slice(0, 20).forEach(function (r) { var a = el('a', { class: 'row', href: r.h, onclick: function () { close(); } }, [el('div', { class: 't' }, [el('b', { html: hl(r.t, q) }), el('small', { text: r.s })])]); results.appendChild(a); });
-      if (!hits.length) results.appendChild(el('div', { style: 'color:var(--muted);padding:10px', text: 'No matches' }));
+      function paint() {
+        clear(results);
+        hits.slice(0, 30).forEach(function (r) { var a = el('a', { class: 'row', href: r.h, onclick: function () { close(); } }, [el('div', { class: 't' }, [el('b', { html: hl(r.t, q) }), el('small', { text: r.s })])]); results.appendChild(a); });
+        if (!hits.length) results.appendChild(el('div', { style: 'color:var(--muted);padding:10px', text: 'No matches' }));
+      }
+      paint();
+      if (Core.online && q.length > 1) {
+        var asked = input.value;
+        Promise.all([Core.get('/api/chats/search?q=' + encodeURIComponent(q)), Core.get('/api/memory?q=' + encodeURIComponent(q) + '&limit=8')]).then(function (rs) {
+          if (input.value !== asked) return;
+          var seenChat = {}; hits.forEach(function (h) { seenChat[h.h] = 1; });
+          (rs[0].ok ? rs[0].data : []).forEach(function (h) {
+            var href = '#/' + (h.kind === 'pentest' ? 'pentest' : 'chat') + '/' + h.chatId;
+            if (seenChat[href]) return;
+            hits.push({ t: h.title, s: 'old chat · ' + h.snippet, h: S.chat(h.chatId) ? href : '#/chats' });
+          });
+          (rs[1].ok ? rs[1].data : []).forEach(function (e) { hits.push({ t: e.subject + (e.key ? ' / ' + e.key : ''), s: 'shared memory · ' + e.value, h: '#/memory?n=' + e.id }); });
+          paint();
+        });
+      }
     }
     input.addEventListener('input', draw);
     setTimeout(function () { input.focus(); }, 30);
@@ -1322,10 +1688,35 @@
     renderNav(); renderRecent(); wire();
     window.addEventListener('hashchange', route);
     route();
+    connectCore();
     if (res.recovered) toast('Your saved data was unreadable, so Uniq restored the demo set.', { bad: true, ms: 6000 });
+  }
+  function connectCore() {
+    Core.on('status', function (online) {
+      renderStatusbar(); renderRpanel();
+      toast(online ? 'Connected to uniq-core: real model and commands' : 'uniq-core went offline. Demo mode until it is back.', { bad: !online });
+      var sc = document.body.dataset.screen;
+      if (sc === 'settings' || sc === 'tasks' || sc === 'memory') route();
+      if (online) state.chats.forEach(function (c) { syncChat(c); });
+    });
+    Core.on('cluster', function () {
+      renderStatusbar();
+      var g = $('#cluster-group');
+      if (g && document.body.dataset.screen === 'settings' && !g.contains(document.activeElement)) g.replaceWith(clusterGroup());
+    });
+    Core.on('task', function (t) {
+      if (document.body.dataset.screen === 'tasks') drawTaskList();
+      if (t.status === 'done' || t.status === 'failed') {
+        toast('Task ' + t.status + ': ' + t.title, { bad: t.status === 'failed', ms: 6000 });
+        if (window.Notification && Notification.permission === 'granted' && document.hidden) {
+          try { new Notification('Uniq: task ' + t.status, { body: t.title }); } catch (e) { /* ignore */ }
+        }
+      }
+    });
+    Core.start(state.settings.coreUrl, state.settings.coreToken);
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
 
   // expose a little for the stress test
-  window.__uniq = { state: function () { return state; }, route: route, toast: toast, classify: Safety.classify };
+  window.__uniq = { state: function () { return state; }, route: route, toast: toast, classify: Safety.classify, core: Core, toLLM: toLLM };
 })();

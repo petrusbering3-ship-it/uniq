@@ -1,27 +1,130 @@
 # Uniq
 
-Uniq is a home AI desktop app for a local cluster: a PC, a ThinkPad box and a laptop pool their RAM and VRAM with llama.cpp RPC.
+A home AI cluster with a desktop app. The machines pool their RAM and VRAM with llama.cpp RPC:
 
-The app has three kinds of session:
-- **Chat**
-- **Agent**
-- **Pentest**, which stays inside the targets you are authorized to test
+- **pc:** dual boot. In Debian it lends its GPU and RAM; in Windows it is gaming and out of the pool.
+- **box:** always on, and runs llama-server.
+- **laptop:** lends its RAM.
+- **mgmt:** the Windows laptop that runs the app and uniq-core.
 
-It also has a 3D memory/chat/file graph, a safety layer (Ask, Auto and Bypass modes, plus a two-step confirmation before anything touches `/` or System32), and an ASCII-hands wallpaper.
+The model switches on its own. The big one (Qwen3.8 27B) runs when the pc is in Debian; the small one (Qwen3 8B) runs on the box and laptop when the pc is in Windows. It never switches in the middle of an answer.
 
-## Run
+```
+app (HTML)  ──HTTP──>  uniq-core (Go, on mgmt)  ──HTTP──>  llama-server (box)  ──RPC──>  rpc-server (pc GPU, pc RAM, laptop)
+                          │  shared memory, tasks, chats
+                          └─ ssh ──> commands on pc / box / laptop
+```
 
-- Open `uniq-standalone.html` by double-clicking it. It is one file with everything inlined.
-- Or open `index.html` from this folder. It needs the `css/`, `js/` and `assets/` folders next to it.
+## What's here
 
-## Rebuild the single file
+| Path | What it is |
+|---|---|
+| `uniq-standalone.html` | The app as one file. Double-click to open it. |
+| `index.html`, `js/`, `css/`, `assets/` | The app's source. `node build-standalone.js` rebuilds the single file. |
+| `core/` | uniq-core, the Go backend. See below. |
+| `nodes/setup-node.sh` | Turns a fresh Debian minimal into a cluster node with one command. |
+| `tests/` | App tests (`node --test tests/*.test.js`). The Go tests are under `core/`. |
+
+## uniq-core
+
+One binary with no runtime to install. Build it for every platform with `./core/build.sh` (output goes to `dist/`).
 
 ```bash
-node build-standalone.js
+uniq-core init            # writes uniq.json: fill in IPs, MACs, ssh users
+uniq-core serve           # API on 127.0.0.1:7777, cluster controller, task queue
 ```
+
+Once it is running, the app's status bar shows **core**. When it isn't, the app runs as a demo.
+
+What uniq-core does:
+
+- **Chat:** streams answers from llama-server. It puts the shared memory into the system prompt and pulls in related notes and old chats.
+- **Commands:** runs them on this machine or on a node over SSH. Every command goes through the same safety layer as the app. Go and JS give identical verdicts on all 294 test commands.
+  - The never-run list always blocks.
+  - `/` and System32 need two yeses from two different menus, and the grant covers that one command, once.
+  - Pentest commands only run against the session's authorized scope.
+- **Agent loop:** the model asks for a command in a ` ```run <machine> ` block. Uniq runs it (or asks you first) and hands the output back. It runs at most 8 steps in a row before it waits for you.
+- **Cluster controller:** checks every node's rpc-server ports, loads the right model profile, and can wake the pc with Wake-on-LAN.
+- **Tasks:** queue a prompt or a safe command and get a notification when it is done.
+- **Security:**
+  - It only answers on localhost, unless you set a token.
+  - Every request needs an `X-Uniq` header, and only the app and localhost origins are allowed. Other web pages can't trigger it.
+
+### Shared memory for every project
+
+Every agent on your machines reads and writes one memory. This stops three projects from all "enabling Wake-on-LAN": each agent checks first, sees that project X already did it, and skips it.
+
+```bash
+uniq-core mem context                     # everything it knows
+uniq-core mem check pc wake-on-lan        # exit 3 = nobody did it yet
+uniq-core mem save change pc wake-on-lan "enabled on enp3s0" -why "wake from mgmt"
+uniq-core mem search graphics card
+```
+
+To give Claude Code in **any** project the memory, register it once as an MCP server:
+
+```bash
+claude mcp add --scope user uniq-memory -- uniq-core mcp
+```
+
+- Its project name is the git repo's folder name.
+- It tells the agent to check memory before changing a machine and to save what it did afterwards.
+- Synonyms are merged, so `wol` and `wake-on-lan` are the same key.
+- If another project already set a different value, saving reports a conflict instead of overwriting.
+
+To share one memory across machines, point the MCP server at the uniq-core on mgmt. That uniq-core needs `"listen": "0.0.0.0:7777"` and a `"token"`.
+
+```bash
+claude mcp add --scope user uniq-memory -e UNIQ_CORE_URL=http://<mgmt-ip>:7777 -e UNIQ_TOKEN=<token> -- uniq-core mcp
+```
+
+### Trying it without the cluster
+
+`fakellama` stands in for llama-server. Run both of these, then open the app:
+
+```bash
+fakellama -addr 127.0.0.1:8080
+```
+
+```bash
+uniq-core serve
+```
+
+## Nodes
+
+Run this on each Debian machine. It is safe to run again.
+
+```bash
+sudo ./nodes/setup-node.sh --name pc --gpu --dual-boot --mgmt-key "ssh-ed25519 AAAA..."
+sudo ./nodes/setup-node.sh --name laptop --mgmt-key "ssh-ed25519 AAAA..."
+sudo ./nodes/setup-node.sh --name box --head --peers "pc=192.168.1.10,laptop=192.168.1.12" --mgmt-key "ssh-ed25519 AAAA..."
+```
+
+It sets up:
+
+- llama.cpp with RPC, plus CUDA on the pc
+- the rpc-server services (the pc runs two: one for the GPU, one for its RAM)
+- on the box, the `big` and `small` profiles and `uniq-switch`
+- a 3 GB last-resort swap file
+- Wake-on-LAN
+- a firewall rule so the rpc and llama ports only answer the LAN
+- GRUB and the clock for dual boot
+- `/etc/uniq/node.json`
+
+uniq-core reads `node.json` into shared memory, so the specs of every machine get filled in automatically.
 
 ## Tests
 
 ```bash
 node --test tests/*.test.js
+```
+
+```bash
+cd core && go test ./...
+```
+
+After changing `js/safety.js`, regenerate the test commands the Go port is checked against:
+
+```bash
+node tests/make-safety-vectors.js
 ```

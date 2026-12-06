@@ -69,6 +69,9 @@ type Controller struct {
 	infoGot map[string]bool
 	known   bool // active profile read from the head yet
 	lastSig string
+	// after a failed switch, wait before trying the same profile again
+	failedProfile string
+	retryAt       time.Time
 }
 
 func New(cfg *config.Config, l *llm.Client, ex runner.Executor) *Controller {
@@ -220,6 +223,10 @@ func (c *Controller) Tick(ctx context.Context) {
 	c.st.Desired = desired
 	c.st.Waiting = ""
 	shouldSwitch := desired != "" && desired != c.st.Profile && !c.st.Switching
+	if shouldSwitch && desired == c.failedProfile && now.Before(c.retryAt) {
+		c.st.Waiting = "last switch failed, retrying at " + c.retryAt.Format("15:04:05")
+		shouldSwitch = false
+	}
 	if shouldSwitch && c.busy.Load() > 0 {
 		c.st.Waiting = "waiting for the current answer to finish"
 		shouldSwitch = false
@@ -238,8 +245,10 @@ func (c *Controller) Tick(ctx context.Context) {
 		c.st.Switching = false
 		if err != nil {
 			c.st.LastError = err.Error()
+			c.failedProfile, c.retryAt = desired, c.Now().Add(30*time.Second)
 		} else {
 			c.st.Profile, c.st.LastError, c.st.LastSwitch = desired, "", c.Now()
+			c.failedProfile = ""
 		}
 		c.mu.Unlock()
 	}

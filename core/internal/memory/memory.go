@@ -571,10 +571,11 @@ func Context(b Backend, limit int) (string, error) {
 // ---------------------------------------------------------------- graph
 
 type GraphNode struct {
-	ID    string `json:"id"`
-	Label string `json:"label"`
-	Type  string `json:"type"`
-	Desc  string `json:"desc"`
+	ID      string            `json:"id"`
+	Label   string            `json:"label"`
+	Type    string            `json:"type"`
+	Desc    string            `json:"desc"`
+	Details map[string]string `json:"details,omitempty"`
 }
 type GraphLink struct {
 	Source string `json:"source"`
@@ -616,14 +617,20 @@ func Graph(entries []Entry) ([]GraphNode, []GraphLink) {
 		if e.Kind == Preference {
 			nt = "preference"
 		}
-		desc := e.Value
-		if e.Why != "" {
-			desc += " — " + e.Why
+		det := map[string]string{"kind": e.Kind, "subject": e.Subject, "updated": e.Updated.Format("2006-01-02 15:04")}
+		if e.Key != "" {
+			det["key"] = e.Key
 		}
 		if e.Project != "" {
-			desc += " (" + e.Kind + " by " + e.Project + ")"
+			det["project"] = e.Project
 		}
-		add(GraphNode{ID: e.ID, Label: label, Type: nt, Desc: desc})
+		if e.Why != "" {
+			det["why"] = e.Why
+		}
+		if len(e.History) > 0 {
+			det["previous"] = e.History[len(e.History)-1].Value
+		}
+		add(GraphNode{ID: e.ID, Label: label, Type: nt, Desc: e.Value, Details: det})
 		links = append(links, GraphLink{sid, e.ID})
 		if e.Project != "" {
 			pid := "p:" + e.Project

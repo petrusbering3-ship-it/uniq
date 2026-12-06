@@ -148,7 +148,7 @@
       sound: true,
       allowAlways: [],
       never: null, // null = the built-in list
-      settings: { wallpaper: 0.5, animations: true, autoSwitch: true, pcInUse: false, spilloverGB: 3, think: false, rightPanel: false, learn: false, lastChatFilter: 'all', lastCategory: 'chats' },
+      settings: { wallpaper: 0.5, animations: true, autoSwitch: true, pcInUse: false, spilloverGB: 3, think: false, rightPanel: false, learn: false, lastChatFilter: 'all', lastCategory: 'chats', coreUrl: 'http://127.0.0.1:7777', coreToken: '' },
       chats: chats,
       memory: memory,
       files: files

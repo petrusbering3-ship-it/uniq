@@ -126,6 +126,13 @@ func Load(path string) (*Config, error) {
 			return nil, err
 		}
 		if err == nil {
+			// Decoding into the example nodes would keep their fields (ssh, mac)
+			// wherever the file leaves them out, so start the lists empty.
+			var probe map[string]json.RawMessage
+			json.Unmarshal(b, &probe)
+			if _, ok := probe["nodes"]; ok {
+				c.Nodes = nil
+			}
 			if err := json.Unmarshal(b, c); err != nil {
 				return nil, fmt.Errorf("%s: %w", path, err)
 			}
