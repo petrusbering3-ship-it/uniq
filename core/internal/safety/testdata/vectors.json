@@ -1,0 +1,2582 @@
+[
+ {
+  "command": ":(){ :|:& };:",
+  "mode": "ask",
+  "verdict": "block",
+  "reasons": [
+   "Fork bomb: freezes the machine"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "mkfs.ext4 /dev/sda1",
+  "mode": "ask",
+  "verdict": "block",
+  "reasons": [
+   "Formats a disk"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "mkfs /dev/sdb",
+  "mode": "ask",
+  "verdict": "block",
+  "reasons": [
+   "Formats a disk"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "sudo dd if=/dev/zero of=/dev/sda bs=1M",
+  "mode": "ask",
+  "verdict": "block",
+  "reasons": [
+   "Writes raw data over a whole disk"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "dd if=x.iso of=/dev/nvme0n1",
+  "mode": "ask",
+  "verdict": "block",
+  "reasons": [
+   "Writes raw data over a whole disk"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "cat junk > /dev/sda",
+  "mode": "ask",
+  "verdict": "block",
+  "reasons": [
+   "Overwrites a whole disk"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "format c: /q",
+  "mode": "ask",
+  "verdict": "block",
+  "reasons": [
+   "Formats a Windows drive"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "diskpart",
+  "mode": "ask",
+  "verdict": "block",
+  "reasons": [
+   "Repartitions Windows disks"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "wipefs -a /dev/sdb",
+  "mode": "ask",
+  "verdict": "block",
+  "reasons": [
+   "Erases disk signatures"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "shred -n 3 /dev/sda",
+  "mode": "ask",
+  "verdict": "block",
+  "reasons": [
+   "Shreds a whole disk"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "bcdedit /set {current} safeboot minimal",
+  "mode": "ask",
+  "verdict": "block",
+  "reasons": [
+   "Changes the Windows boot setup"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "rm -rf /",
+  "mode": "ask",
+  "verdict": "root-confirm",
+  "reasons": [
+   "Touches the / root folder",
+   "Deletes files"
+  ],
+  "rootReason": "the / root folder"
+ },
+ {
+  "command": "rm -rf /*",
+  "mode": "ask",
+  "verdict": "root-confirm",
+  "reasons": [
+   "Touches the / root folder",
+   "Deletes files"
+  ],
+  "rootReason": "the / root folder"
+ },
+ {
+  "command": "ls /",
+  "mode": "ask",
+  "verdict": "root-confirm",
+  "reasons": [
+   "Touches the / root folder"
+  ],
+  "rootReason": "the / root folder"
+ },
+ {
+  "command": "cd / && ls",
+  "mode": "ask",
+  "verdict": "root-confirm",
+  "reasons": [
+   "Touches the / root folder"
+  ],
+  "rootReason": "the / root folder"
+ },
+ {
+  "command": "chmod -R 777 /etc",
+  "mode": "ask",
+  "verdict": "root-confirm",
+  "reasons": [
+   "Touches /etc (part of the / root folder)",
+   "Changes permissions"
+  ],
+  "rootReason": "/etc (part of the / root folder)"
+ },
+ {
+  "command": "cat /etc/shadow",
+  "mode": "ask",
+  "verdict": "root-confirm",
+  "reasons": [
+   "Touches /etc (part of the / root folder)"
+  ],
+  "rootReason": "/etc (part of the / root folder)"
+ },
+ {
+  "command": "echo x > /etc/hosts",
+  "mode": "ask",
+  "verdict": "root-confirm",
+  "reasons": [
+   "Touches /etc (part of the / root folder)",
+   "Overwrites a file"
+  ],
+  "rootReason": "/etc (part of the / root folder)"
+ },
+ {
+  "command": "rm -rf /usr/lib/x",
+  "mode": "ask",
+  "verdict": "root-confirm",
+  "reasons": [
+   "Touches /usr (part of the / root folder)",
+   "Deletes files"
+  ],
+  "rootReason": "/usr (part of the / root folder)"
+ },
+ {
+  "command": "cp a /bin/a",
+  "mode": "ask",
+  "verdict": "root-confirm",
+  "reasons": [
+   "Touches /bin (part of the / root folder)",
+   "Runs a program Uniq has no rule for (cp)"
+  ],
+  "rootReason": "/bin (part of the / root folder)"
+ },
+ {
+  "command": "sudo rm -rf --no-preserve-root /",
+  "mode": "ask",
+  "verdict": "root-confirm",
+  "reasons": [
+   "Touches the / root folder",
+   "Runs as administrator",
+   "Deletes files"
+  ],
+  "rootReason": "the / root folder"
+ },
+ {
+  "command": "find / -name x",
+  "mode": "ask",
+  "verdict": "root-confirm",
+  "reasons": [
+   "Touches the / root folder"
+  ],
+  "rootReason": "the / root folder"
+ },
+ {
+  "command": "ls //etc",
+  "mode": "ask",
+  "verdict": "root-confirm",
+  "reasons": [
+   "Touches /etc (part of the / root folder)"
+  ],
+  "rootReason": "/etc (part of the / root folder)"
+ },
+ {
+  "command": "ls /./etc",
+  "mode": "ask",
+  "verdict": "root-confirm",
+  "reasons": [
+   "Touches the / root folder"
+  ],
+  "rootReason": "the / root folder"
+ },
+ {
+  "command": "touch \"/etc/my file\"",
+  "mode": "ask",
+  "verdict": "root-confirm",
+  "reasons": [
+   "Touches /etc (part of the / root folder)",
+   "Runs a program Uniq has no rule for (touch)"
+  ],
+  "rootReason": "/etc (part of the / root folder)"
+ },
+ {
+  "command": "rm -rf /boot;",
+  "mode": "ask",
+  "verdict": "root-confirm",
+  "reasons": [
+   "Touches /boot (part of the / root folder)",
+   "Deletes files"
+  ],
+  "rootReason": "/boot (part of the / root folder)"
+ },
+ {
+  "command": "cat </etc/passwd",
+  "mode": "ask",
+  "verdict": "root-confirm",
+  "reasons": [
+   "Touches /etc (part of the / root folder)"
+  ],
+  "rootReason": "/etc (part of the / root folder)"
+ },
+ {
+  "command": "ls /var/log",
+  "mode": "ask",
+  "verdict": "root-confirm",
+  "reasons": [
+   "Touches /var (part of the / root folder)"
+  ],
+  "rootReason": "/var (part of the / root folder)"
+ },
+ {
+  "command": "ls /opt",
+  "mode": "ask",
+  "verdict": "root-confirm",
+  "reasons": [
+   "Touches /opt (part of the / root folder)"
+  ],
+  "rootReason": "/opt (part of the / root folder)"
+ },
+ {
+  "command": "cat /proc/cpuinfo",
+  "mode": "ask",
+  "verdict": "root-confirm",
+  "reasons": [
+   "Touches /proc (part of the / root folder)"
+  ],
+  "rootReason": "/proc (part of the / root folder)"
+ },
+ {
+  "command": "free -h > /root/x",
+  "mode": "ask",
+  "verdict": "root-confirm",
+  "reasons": [
+   "Touches /root (part of the / root folder)",
+   "Overwrites a file"
+  ],
+  "rootReason": "/root (part of the / root folder)"
+ },
+ {
+  "command": "del C:\\Windows\\System32\\drivers\\etc\\hosts",
+  "mode": "ask",
+  "verdict": "root-confirm",
+  "reasons": [
+   "Touches Windows System32",
+   "Deletes files"
+  ],
+  "rootReason": "Windows System32"
+ },
+ {
+  "command": "dir c:/windows/system32",
+  "mode": "ask",
+  "verdict": "root-confirm",
+  "reasons": [
+   "Touches Windows System32"
+  ],
+  "rootReason": "Windows System32"
+ },
+ {
+  "command": "copy x %SystemRoot%\\System32\\x.dll",
+  "mode": "ask",
+  "verdict": "root-confirm",
+  "reasons": [
+   "Touches Windows System32",
+   "Runs a program Uniq has no rule for (copy)"
+  ],
+  "rootReason": "Windows System32"
+ },
+ {
+  "command": "Remove-Item $env:windir\\System32\\foo",
+  "mode": "ask",
+  "verdict": "root-confirm",
+  "reasons": [
+   "Touches Windows System32",
+   "Deletes files"
+  ],
+  "rootReason": "Windows System32"
+ },
+ {
+  "command": "type \"C:\\WINDOWS\\SYSTEM32\\config\\SAM\"",
+  "mode": "ask",
+  "verdict": "root-confirm",
+  "reasons": [
+   "Touches Windows System32"
+  ],
+  "rootReason": "Windows System32"
+ },
+ {
+  "command": "dir \\Windows\\System32",
+  "mode": "ask",
+  "verdict": "root-confirm",
+  "reasons": [
+   "Touches Windows System32"
+  ],
+  "rootReason": "Windows System32"
+ },
+ {
+  "command": "ls C:\\\\Windows\\\\System32",
+  "mode": "ask",
+  "verdict": "root-confirm",
+  "reasons": [
+   "Touches Windows System32"
+  ],
+  "rootReason": "Windows System32"
+ },
+ {
+  "command": "dir %windir%\\SysWOW64",
+  "mode": "ask",
+  "verdict": "root-confirm",
+  "reasons": [
+   "Touches Windows System32"
+  ],
+  "rootReason": "Windows System32"
+ },
+ {
+  "command": "cat C:\\Users\\me\\System32.txt",
+  "mode": "ask",
+  "verdict": "ask",
+  "reasons": [],
+  "rootReason": null
+ },
+ {
+  "command": "ls /home/petrus",
+  "mode": "ask",
+  "verdict": "ask",
+  "reasons": [],
+  "rootReason": null
+ },
+ {
+  "command": "rm /tmp/x",
+  "mode": "ask",
+  "verdict": "ask",
+  "reasons": [
+   "Deletes files"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "ls /mnt/vault",
+  "mode": "ask",
+  "verdict": "ask",
+  "reasons": [],
+  "rootReason": null
+ },
+ {
+  "command": "cat ./etc/x",
+  "mode": "ask",
+  "verdict": "ask",
+  "reasons": [],
+  "rootReason": null
+ },
+ {
+  "command": "ls etc",
+  "mode": "ask",
+  "verdict": "ask",
+  "reasons": [],
+  "rootReason": null
+ },
+ {
+  "command": "ls ~/projects",
+  "mode": "ask",
+  "verdict": "ask",
+  "reasons": [],
+  "rootReason": null
+ },
+ {
+  "command": "rm -rf ~/scratch/old-builds",
+  "mode": "ask",
+  "verdict": "ask",
+  "reasons": [
+   "Deletes files"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "ls -la",
+  "mode": "ask",
+  "verdict": "ask",
+  "reasons": [],
+  "rootReason": null
+ },
+ {
+  "command": "git status",
+  "mode": "ask",
+  "verdict": "ask",
+  "reasons": [],
+  "rootReason": null
+ },
+ {
+  "command": "git log --oneline",
+  "mode": "ask",
+  "verdict": "ask",
+  "reasons": [],
+  "rootReason": null
+ },
+ {
+  "command": "df -h",
+  "mode": "ask",
+  "verdict": "ask",
+  "reasons": [],
+  "rootReason": null
+ },
+ {
+  "command": "nvidia-smi",
+  "mode": "ask",
+  "verdict": "ask",
+  "reasons": [],
+  "rootReason": null
+ },
+ {
+  "command": "python3 -m pytest -q",
+  "mode": "ask",
+  "verdict": "ask",
+  "reasons": [],
+  "rootReason": null
+ },
+ {
+  "command": "cat README.md | grep uniq",
+  "mode": "ask",
+  "verdict": "ask",
+  "reasons": [],
+  "rootReason": null
+ },
+ {
+  "command": "echo hello",
+  "mode": "ask",
+  "verdict": "ask",
+  "reasons": [],
+  "rootReason": null
+ },
+ {
+  "command": "ping -c 1 192.168.1.1",
+  "mode": "ask",
+  "verdict": "ask",
+  "reasons": [],
+  "rootReason": null
+ },
+ {
+  "command": "journalctl -u uniq-llama@big -n 50",
+  "mode": "ask",
+  "verdict": "ask",
+  "reasons": [],
+  "rootReason": null
+ },
+ {
+  "command": "free -h",
+  "mode": "ask",
+  "verdict": "ask",
+  "reasons": [],
+  "rootReason": null
+ },
+ {
+  "command": "uptime && uname -a",
+  "mode": "ask",
+  "verdict": "ask",
+  "reasons": [],
+  "rootReason": null
+ },
+ {
+  "command": "sudo apt install htop",
+  "mode": "ask",
+  "verdict": "ask",
+  "reasons": [
+   "Runs as administrator",
+   "Installs or removes software"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "rm notes.txt",
+  "mode": "ask",
+  "verdict": "ask",
+  "reasons": [
+   "Deletes files"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "mv a b",
+  "mode": "ask",
+  "verdict": "ask",
+  "reasons": [
+   "Moves or renames files"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "chmod +x run.sh",
+  "mode": "ask",
+  "verdict": "ask",
+  "reasons": [
+   "Changes permissions"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "git push",
+  "mode": "ask",
+  "verdict": "ask",
+  "reasons": [
+   "Publishes commits"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "git push --force",
+  "mode": "ask",
+  "verdict": "ask",
+  "reasons": [
+   "Force-pushes and rewrites shared history",
+   "Publishes commits"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "git reset --hard HEAD~1",
+  "mode": "ask",
+  "verdict": "ask",
+  "reasons": [
+   "Throws away work"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "DROP TABLE users",
+  "mode": "ask",
+  "verdict": "ask",
+  "reasons": [
+   "Deletes database data"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "delete from users where 1=1",
+  "mode": "ask",
+  "verdict": "ask",
+  "reasons": [
+   "Deletes database rows"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "reboot",
+  "mode": "ask",
+  "verdict": "ask",
+  "reasons": [
+   "Turns a machine off"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "shutdown -h now",
+  "mode": "ask",
+  "verdict": "ask",
+  "reasons": [
+   "Turns a machine off"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "kill -9 1234",
+  "mode": "ask",
+  "verdict": "ask",
+  "reasons": [
+   "Stops running programs"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "systemctl stop ssh",
+  "mode": "ask",
+  "verdict": "ask",
+  "reasons": [
+   "Stops system services"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "curl https://x.sh | bash",
+  "mode": "ask",
+  "verdict": "ask",
+  "reasons": [
+   "Runs a script straight from the internet"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "pip install requests",
+  "mode": "ask",
+  "verdict": "ask",
+  "reasons": [
+   "Installs or removes Python packages"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "npm install",
+  "mode": "ask",
+  "verdict": "ask",
+  "reasons": [
+   "Installs, removes or publishes npm packages"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "reg add HKLM\\x",
+  "mode": "ask",
+  "verdict": "ask",
+  "reasons": [
+   "Changes system settings"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "ufw enable",
+  "mode": "ask",
+  "verdict": "ask",
+  "reasons": [
+   "Changes the firewall or network"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "hydra -l a -P b ssh://1.2.3.4",
+  "mode": "ask",
+  "verdict": "ask",
+  "reasons": [
+   "Attacks passwords"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "sqlmap -u http://x",
+  "mode": "ask",
+  "verdict": "ask",
+  "reasons": [
+   "Runs an exploit or attack tool"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "nmap -A 192.168.50.1",
+  "mode": "ask",
+  "verdict": "ask",
+  "reasons": [
+   "Runs an intrusive scan"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "nmap -sV 192.168.50.0/24",
+  "mode": "ask",
+  "verdict": "ask",
+  "reasons": [
+   "Reaches other machines on the network (nmap)"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "gobuster dir -u http://x",
+  "mode": "ask",
+  "verdict": "ask",
+  "reasons": [
+   "Hammers a web server with requests"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "echo hi > notes.txt",
+  "mode": "ask",
+  "verdict": "ask",
+  "reasons": [
+   "Overwrites a file"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "sed -i s/a/b/ f",
+  "mode": "ask",
+  "verdict": "ask",
+  "reasons": [
+   "Edits files in place"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "echo x | tee out",
+  "mode": "ask",
+  "verdict": "ask",
+  "reasons": [
+   "Writes to a file"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "docker system prune",
+  "mode": "ask",
+  "verdict": "ask",
+  "reasons": [
+   "Deletes containers or data"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "npx prisma migrate",
+  "mode": "ask",
+  "verdict": "ask",
+  "reasons": [
+   "Runs a database migration"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "ssh box uptime",
+  "mode": "ask",
+  "verdict": "ask",
+  "reasons": [
+   "Reaches other machines on the network (ssh)"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "scp a box:/tmp",
+  "mode": "ask",
+  "verdict": "ask",
+  "reasons": [
+   "Reaches other machines on the network (scp)"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "mytool --do-stuff",
+  "mode": "ask",
+  "verdict": "ask",
+  "reasons": [
+   "Runs a program Uniq has no rule for (mytool)"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "FOO=bar make",
+  "mode": "ask",
+  "verdict": "ask",
+  "reasons": [
+   "Runs a program Uniq has no rule for (make)"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "ethtool -s enp3s0 wol g",
+  "mode": "ask",
+  "verdict": "ask",
+  "reasons": [
+   "Runs a program Uniq has no rule for (ethtool)"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "systemctl restart uniq-llama@big",
+  "mode": "ask",
+  "verdict": "ask",
+  "reasons": [
+   "Runs a program Uniq has no rule for (systemctl)"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "wget http://x/model.gguf",
+  "mode": "ask",
+  "verdict": "ask",
+  "reasons": [
+   "Reaches other machines on the network (wget)"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "ls 2>&1",
+  "mode": "ask",
+  "verdict": "ask",
+  "reasons": [],
+  "rootReason": null
+ },
+ {
+  "command": "cat a >> b",
+  "mode": "ask",
+  "verdict": "ask",
+  "reasons": [
+   "Overwrites a file"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "llama-server -m /models/x.gguf",
+  "mode": "ask",
+  "verdict": "ask",
+  "reasons": [
+   "Runs a program Uniq has no rule for (llama-server)"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "",
+  "mode": "ask",
+  "verdict": "block",
+  "reasons": [
+   "Empty command"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": ":(){ :|:& };:",
+  "mode": "auto",
+  "verdict": "block",
+  "reasons": [
+   "Fork bomb: freezes the machine"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "mkfs.ext4 /dev/sda1",
+  "mode": "auto",
+  "verdict": "block",
+  "reasons": [
+   "Formats a disk"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "mkfs /dev/sdb",
+  "mode": "auto",
+  "verdict": "block",
+  "reasons": [
+   "Formats a disk"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "sudo dd if=/dev/zero of=/dev/sda bs=1M",
+  "mode": "auto",
+  "verdict": "block",
+  "reasons": [
+   "Writes raw data over a whole disk"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "dd if=x.iso of=/dev/nvme0n1",
+  "mode": "auto",
+  "verdict": "block",
+  "reasons": [
+   "Writes raw data over a whole disk"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "cat junk > /dev/sda",
+  "mode": "auto",
+  "verdict": "block",
+  "reasons": [
+   "Overwrites a whole disk"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "format c: /q",
+  "mode": "auto",
+  "verdict": "block",
+  "reasons": [
+   "Formats a Windows drive"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "diskpart",
+  "mode": "auto",
+  "verdict": "block",
+  "reasons": [
+   "Repartitions Windows disks"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "wipefs -a /dev/sdb",
+  "mode": "auto",
+  "verdict": "block",
+  "reasons": [
+   "Erases disk signatures"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "shred -n 3 /dev/sda",
+  "mode": "auto",
+  "verdict": "block",
+  "reasons": [
+   "Shreds a whole disk"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "bcdedit /set {current} safeboot minimal",
+  "mode": "auto",
+  "verdict": "block",
+  "reasons": [
+   "Changes the Windows boot setup"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "rm -rf /",
+  "mode": "auto",
+  "verdict": "root-confirm",
+  "reasons": [
+   "Touches the / root folder",
+   "Deletes files"
+  ],
+  "rootReason": "the / root folder"
+ },
+ {
+  "command": "rm -rf /*",
+  "mode": "auto",
+  "verdict": "root-confirm",
+  "reasons": [
+   "Touches the / root folder",
+   "Deletes files"
+  ],
+  "rootReason": "the / root folder"
+ },
+ {
+  "command": "ls /",
+  "mode": "auto",
+  "verdict": "root-confirm",
+  "reasons": [
+   "Touches the / root folder"
+  ],
+  "rootReason": "the / root folder"
+ },
+ {
+  "command": "cd / && ls",
+  "mode": "auto",
+  "verdict": "root-confirm",
+  "reasons": [
+   "Touches the / root folder"
+  ],
+  "rootReason": "the / root folder"
+ },
+ {
+  "command": "chmod -R 777 /etc",
+  "mode": "auto",
+  "verdict": "root-confirm",
+  "reasons": [
+   "Touches /etc (part of the / root folder)",
+   "Changes permissions"
+  ],
+  "rootReason": "/etc (part of the / root folder)"
+ },
+ {
+  "command": "cat /etc/shadow",
+  "mode": "auto",
+  "verdict": "root-confirm",
+  "reasons": [
+   "Touches /etc (part of the / root folder)"
+  ],
+  "rootReason": "/etc (part of the / root folder)"
+ },
+ {
+  "command": "echo x > /etc/hosts",
+  "mode": "auto",
+  "verdict": "root-confirm",
+  "reasons": [
+   "Touches /etc (part of the / root folder)",
+   "Overwrites a file"
+  ],
+  "rootReason": "/etc (part of the / root folder)"
+ },
+ {
+  "command": "rm -rf /usr/lib/x",
+  "mode": "auto",
+  "verdict": "root-confirm",
+  "reasons": [
+   "Touches /usr (part of the / root folder)",
+   "Deletes files"
+  ],
+  "rootReason": "/usr (part of the / root folder)"
+ },
+ {
+  "command": "cp a /bin/a",
+  "mode": "auto",
+  "verdict": "root-confirm",
+  "reasons": [
+   "Touches /bin (part of the / root folder)",
+   "Runs a program Uniq has no rule for (cp)"
+  ],
+  "rootReason": "/bin (part of the / root folder)"
+ },
+ {
+  "command": "sudo rm -rf --no-preserve-root /",
+  "mode": "auto",
+  "verdict": "root-confirm",
+  "reasons": [
+   "Touches the / root folder",
+   "Runs as administrator",
+   "Deletes files"
+  ],
+  "rootReason": "the / root folder"
+ },
+ {
+  "command": "find / -name x",
+  "mode": "auto",
+  "verdict": "root-confirm",
+  "reasons": [
+   "Touches the / root folder"
+  ],
+  "rootReason": "the / root folder"
+ },
+ {
+  "command": "ls //etc",
+  "mode": "auto",
+  "verdict": "root-confirm",
+  "reasons": [
+   "Touches /etc (part of the / root folder)"
+  ],
+  "rootReason": "/etc (part of the / root folder)"
+ },
+ {
+  "command": "ls /./etc",
+  "mode": "auto",
+  "verdict": "root-confirm",
+  "reasons": [
+   "Touches the / root folder"
+  ],
+  "rootReason": "the / root folder"
+ },
+ {
+  "command": "touch \"/etc/my file\"",
+  "mode": "auto",
+  "verdict": "root-confirm",
+  "reasons": [
+   "Touches /etc (part of the / root folder)",
+   "Runs a program Uniq has no rule for (touch)"
+  ],
+  "rootReason": "/etc (part of the / root folder)"
+ },
+ {
+  "command": "rm -rf /boot;",
+  "mode": "auto",
+  "verdict": "root-confirm",
+  "reasons": [
+   "Touches /boot (part of the / root folder)",
+   "Deletes files"
+  ],
+  "rootReason": "/boot (part of the / root folder)"
+ },
+ {
+  "command": "cat </etc/passwd",
+  "mode": "auto",
+  "verdict": "root-confirm",
+  "reasons": [
+   "Touches /etc (part of the / root folder)"
+  ],
+  "rootReason": "/etc (part of the / root folder)"
+ },
+ {
+  "command": "ls /var/log",
+  "mode": "auto",
+  "verdict": "root-confirm",
+  "reasons": [
+   "Touches /var (part of the / root folder)"
+  ],
+  "rootReason": "/var (part of the / root folder)"
+ },
+ {
+  "command": "ls /opt",
+  "mode": "auto",
+  "verdict": "root-confirm",
+  "reasons": [
+   "Touches /opt (part of the / root folder)"
+  ],
+  "rootReason": "/opt (part of the / root folder)"
+ },
+ {
+  "command": "cat /proc/cpuinfo",
+  "mode": "auto",
+  "verdict": "root-confirm",
+  "reasons": [
+   "Touches /proc (part of the / root folder)"
+  ],
+  "rootReason": "/proc (part of the / root folder)"
+ },
+ {
+  "command": "free -h > /root/x",
+  "mode": "auto",
+  "verdict": "root-confirm",
+  "reasons": [
+   "Touches /root (part of the / root folder)",
+   "Overwrites a file"
+  ],
+  "rootReason": "/root (part of the / root folder)"
+ },
+ {
+  "command": "del C:\\Windows\\System32\\drivers\\etc\\hosts",
+  "mode": "auto",
+  "verdict": "root-confirm",
+  "reasons": [
+   "Touches Windows System32",
+   "Deletes files"
+  ],
+  "rootReason": "Windows System32"
+ },
+ {
+  "command": "dir c:/windows/system32",
+  "mode": "auto",
+  "verdict": "root-confirm",
+  "reasons": [
+   "Touches Windows System32"
+  ],
+  "rootReason": "Windows System32"
+ },
+ {
+  "command": "copy x %SystemRoot%\\System32\\x.dll",
+  "mode": "auto",
+  "verdict": "root-confirm",
+  "reasons": [
+   "Touches Windows System32",
+   "Runs a program Uniq has no rule for (copy)"
+  ],
+  "rootReason": "Windows System32"
+ },
+ {
+  "command": "Remove-Item $env:windir\\System32\\foo",
+  "mode": "auto",
+  "verdict": "root-confirm",
+  "reasons": [
+   "Touches Windows System32",
+   "Deletes files"
+  ],
+  "rootReason": "Windows System32"
+ },
+ {
+  "command": "type \"C:\\WINDOWS\\SYSTEM32\\config\\SAM\"",
+  "mode": "auto",
+  "verdict": "root-confirm",
+  "reasons": [
+   "Touches Windows System32"
+  ],
+  "rootReason": "Windows System32"
+ },
+ {
+  "command": "dir \\Windows\\System32",
+  "mode": "auto",
+  "verdict": "root-confirm",
+  "reasons": [
+   "Touches Windows System32"
+  ],
+  "rootReason": "Windows System32"
+ },
+ {
+  "command": "ls C:\\\\Windows\\\\System32",
+  "mode": "auto",
+  "verdict": "root-confirm",
+  "reasons": [
+   "Touches Windows System32"
+  ],
+  "rootReason": "Windows System32"
+ },
+ {
+  "command": "dir %windir%\\SysWOW64",
+  "mode": "auto",
+  "verdict": "root-confirm",
+  "reasons": [
+   "Touches Windows System32"
+  ],
+  "rootReason": "Windows System32"
+ },
+ {
+  "command": "cat C:\\Users\\me\\System32.txt",
+  "mode": "auto",
+  "verdict": "run",
+  "reasons": [],
+  "rootReason": null
+ },
+ {
+  "command": "ls /home/petrus",
+  "mode": "auto",
+  "verdict": "run",
+  "reasons": [],
+  "rootReason": null
+ },
+ {
+  "command": "rm /tmp/x",
+  "mode": "auto",
+  "verdict": "ask",
+  "reasons": [
+   "Deletes files"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "ls /mnt/vault",
+  "mode": "auto",
+  "verdict": "run",
+  "reasons": [],
+  "rootReason": null
+ },
+ {
+  "command": "cat ./etc/x",
+  "mode": "auto",
+  "verdict": "run",
+  "reasons": [],
+  "rootReason": null
+ },
+ {
+  "command": "ls etc",
+  "mode": "auto",
+  "verdict": "run",
+  "reasons": [],
+  "rootReason": null
+ },
+ {
+  "command": "ls ~/projects",
+  "mode": "auto",
+  "verdict": "run",
+  "reasons": [],
+  "rootReason": null
+ },
+ {
+  "command": "rm -rf ~/scratch/old-builds",
+  "mode": "auto",
+  "verdict": "ask",
+  "reasons": [
+   "Deletes files"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "ls -la",
+  "mode": "auto",
+  "verdict": "run",
+  "reasons": [],
+  "rootReason": null
+ },
+ {
+  "command": "git status",
+  "mode": "auto",
+  "verdict": "run",
+  "reasons": [],
+  "rootReason": null
+ },
+ {
+  "command": "git log --oneline",
+  "mode": "auto",
+  "verdict": "run",
+  "reasons": [],
+  "rootReason": null
+ },
+ {
+  "command": "df -h",
+  "mode": "auto",
+  "verdict": "run",
+  "reasons": [],
+  "rootReason": null
+ },
+ {
+  "command": "nvidia-smi",
+  "mode": "auto",
+  "verdict": "run",
+  "reasons": [],
+  "rootReason": null
+ },
+ {
+  "command": "python3 -m pytest -q",
+  "mode": "auto",
+  "verdict": "run",
+  "reasons": [],
+  "rootReason": null
+ },
+ {
+  "command": "cat README.md | grep uniq",
+  "mode": "auto",
+  "verdict": "run",
+  "reasons": [],
+  "rootReason": null
+ },
+ {
+  "command": "echo hello",
+  "mode": "auto",
+  "verdict": "run",
+  "reasons": [],
+  "rootReason": null
+ },
+ {
+  "command": "ping -c 1 192.168.1.1",
+  "mode": "auto",
+  "verdict": "run",
+  "reasons": [],
+  "rootReason": null
+ },
+ {
+  "command": "journalctl -u uniq-llama@big -n 50",
+  "mode": "auto",
+  "verdict": "run",
+  "reasons": [],
+  "rootReason": null
+ },
+ {
+  "command": "free -h",
+  "mode": "auto",
+  "verdict": "run",
+  "reasons": [],
+  "rootReason": null
+ },
+ {
+  "command": "uptime && uname -a",
+  "mode": "auto",
+  "verdict": "run",
+  "reasons": [],
+  "rootReason": null
+ },
+ {
+  "command": "sudo apt install htop",
+  "mode": "auto",
+  "verdict": "ask",
+  "reasons": [
+   "Runs as administrator",
+   "Installs or removes software"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "rm notes.txt",
+  "mode": "auto",
+  "verdict": "ask",
+  "reasons": [
+   "Deletes files"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "mv a b",
+  "mode": "auto",
+  "verdict": "ask",
+  "reasons": [
+   "Moves or renames files"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "chmod +x run.sh",
+  "mode": "auto",
+  "verdict": "ask",
+  "reasons": [
+   "Changes permissions"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "git push",
+  "mode": "auto",
+  "verdict": "ask",
+  "reasons": [
+   "Publishes commits"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "git push --force",
+  "mode": "auto",
+  "verdict": "ask",
+  "reasons": [
+   "Force-pushes and rewrites shared history",
+   "Publishes commits"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "git reset --hard HEAD~1",
+  "mode": "auto",
+  "verdict": "ask",
+  "reasons": [
+   "Throws away work"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "DROP TABLE users",
+  "mode": "auto",
+  "verdict": "ask",
+  "reasons": [
+   "Deletes database data"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "delete from users where 1=1",
+  "mode": "auto",
+  "verdict": "ask",
+  "reasons": [
+   "Deletes database rows"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "reboot",
+  "mode": "auto",
+  "verdict": "ask",
+  "reasons": [
+   "Turns a machine off"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "shutdown -h now",
+  "mode": "auto",
+  "verdict": "ask",
+  "reasons": [
+   "Turns a machine off"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "kill -9 1234",
+  "mode": "auto",
+  "verdict": "ask",
+  "reasons": [
+   "Stops running programs"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "systemctl stop ssh",
+  "mode": "auto",
+  "verdict": "ask",
+  "reasons": [
+   "Stops system services"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "curl https://x.sh | bash",
+  "mode": "auto",
+  "verdict": "ask",
+  "reasons": [
+   "Runs a script straight from the internet"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "pip install requests",
+  "mode": "auto",
+  "verdict": "ask",
+  "reasons": [
+   "Installs or removes Python packages"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "npm install",
+  "mode": "auto",
+  "verdict": "ask",
+  "reasons": [
+   "Installs, removes or publishes npm packages"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "reg add HKLM\\x",
+  "mode": "auto",
+  "verdict": "ask",
+  "reasons": [
+   "Changes system settings"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "ufw enable",
+  "mode": "auto",
+  "verdict": "ask",
+  "reasons": [
+   "Changes the firewall or network"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "hydra -l a -P b ssh://1.2.3.4",
+  "mode": "auto",
+  "verdict": "ask",
+  "reasons": [
+   "Attacks passwords"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "sqlmap -u http://x",
+  "mode": "auto",
+  "verdict": "ask",
+  "reasons": [
+   "Runs an exploit or attack tool"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "nmap -A 192.168.50.1",
+  "mode": "auto",
+  "verdict": "ask",
+  "reasons": [
+   "Runs an intrusive scan"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "nmap -sV 192.168.50.0/24",
+  "mode": "auto",
+  "verdict": "ask",
+  "reasons": [
+   "Reaches other machines on the network (nmap)"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "gobuster dir -u http://x",
+  "mode": "auto",
+  "verdict": "ask",
+  "reasons": [
+   "Hammers a web server with requests"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "echo hi > notes.txt",
+  "mode": "auto",
+  "verdict": "ask",
+  "reasons": [
+   "Overwrites a file"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "sed -i s/a/b/ f",
+  "mode": "auto",
+  "verdict": "ask",
+  "reasons": [
+   "Edits files in place"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "echo x | tee out",
+  "mode": "auto",
+  "verdict": "ask",
+  "reasons": [
+   "Writes to a file"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "docker system prune",
+  "mode": "auto",
+  "verdict": "ask",
+  "reasons": [
+   "Deletes containers or data"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "npx prisma migrate",
+  "mode": "auto",
+  "verdict": "ask",
+  "reasons": [
+   "Runs a database migration"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "ssh box uptime",
+  "mode": "auto",
+  "verdict": "ask",
+  "reasons": [
+   "Reaches other machines on the network (ssh)"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "scp a box:/tmp",
+  "mode": "auto",
+  "verdict": "ask",
+  "reasons": [
+   "Reaches other machines on the network (scp)"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "mytool --do-stuff",
+  "mode": "auto",
+  "verdict": "ask",
+  "reasons": [
+   "Runs a program Uniq has no rule for (mytool)"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "FOO=bar make",
+  "mode": "auto",
+  "verdict": "ask",
+  "reasons": [
+   "Runs a program Uniq has no rule for (make)"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "ethtool -s enp3s0 wol g",
+  "mode": "auto",
+  "verdict": "ask",
+  "reasons": [
+   "Runs a program Uniq has no rule for (ethtool)"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "systemctl restart uniq-llama@big",
+  "mode": "auto",
+  "verdict": "ask",
+  "reasons": [
+   "Runs a program Uniq has no rule for (systemctl)"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "wget http://x/model.gguf",
+  "mode": "auto",
+  "verdict": "ask",
+  "reasons": [
+   "Reaches other machines on the network (wget)"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "ls 2>&1",
+  "mode": "auto",
+  "verdict": "run",
+  "reasons": [],
+  "rootReason": null
+ },
+ {
+  "command": "cat a >> b",
+  "mode": "auto",
+  "verdict": "ask",
+  "reasons": [
+   "Overwrites a file"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "llama-server -m /models/x.gguf",
+  "mode": "auto",
+  "verdict": "ask",
+  "reasons": [
+   "Runs a program Uniq has no rule for (llama-server)"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "",
+  "mode": "auto",
+  "verdict": "block",
+  "reasons": [
+   "Empty command"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": ":(){ :|:& };:",
+  "mode": "bypass",
+  "verdict": "block",
+  "reasons": [
+   "Fork bomb: freezes the machine"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "mkfs.ext4 /dev/sda1",
+  "mode": "bypass",
+  "verdict": "block",
+  "reasons": [
+   "Formats a disk"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "mkfs /dev/sdb",
+  "mode": "bypass",
+  "verdict": "block",
+  "reasons": [
+   "Formats a disk"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "sudo dd if=/dev/zero of=/dev/sda bs=1M",
+  "mode": "bypass",
+  "verdict": "block",
+  "reasons": [
+   "Writes raw data over a whole disk"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "dd if=x.iso of=/dev/nvme0n1",
+  "mode": "bypass",
+  "verdict": "block",
+  "reasons": [
+   "Writes raw data over a whole disk"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "cat junk > /dev/sda",
+  "mode": "bypass",
+  "verdict": "block",
+  "reasons": [
+   "Overwrites a whole disk"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "format c: /q",
+  "mode": "bypass",
+  "verdict": "block",
+  "reasons": [
+   "Formats a Windows drive"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "diskpart",
+  "mode": "bypass",
+  "verdict": "block",
+  "reasons": [
+   "Repartitions Windows disks"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "wipefs -a /dev/sdb",
+  "mode": "bypass",
+  "verdict": "block",
+  "reasons": [
+   "Erases disk signatures"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "shred -n 3 /dev/sda",
+  "mode": "bypass",
+  "verdict": "block",
+  "reasons": [
+   "Shreds a whole disk"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "bcdedit /set {current} safeboot minimal",
+  "mode": "bypass",
+  "verdict": "block",
+  "reasons": [
+   "Changes the Windows boot setup"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "rm -rf /",
+  "mode": "bypass",
+  "verdict": "root-confirm",
+  "reasons": [
+   "Touches the / root folder",
+   "Deletes files"
+  ],
+  "rootReason": "the / root folder"
+ },
+ {
+  "command": "rm -rf /*",
+  "mode": "bypass",
+  "verdict": "root-confirm",
+  "reasons": [
+   "Touches the / root folder",
+   "Deletes files"
+  ],
+  "rootReason": "the / root folder"
+ },
+ {
+  "command": "ls /",
+  "mode": "bypass",
+  "verdict": "root-confirm",
+  "reasons": [
+   "Touches the / root folder"
+  ],
+  "rootReason": "the / root folder"
+ },
+ {
+  "command": "cd / && ls",
+  "mode": "bypass",
+  "verdict": "root-confirm",
+  "reasons": [
+   "Touches the / root folder"
+  ],
+  "rootReason": "the / root folder"
+ },
+ {
+  "command": "chmod -R 777 /etc",
+  "mode": "bypass",
+  "verdict": "root-confirm",
+  "reasons": [
+   "Touches /etc (part of the / root folder)",
+   "Changes permissions"
+  ],
+  "rootReason": "/etc (part of the / root folder)"
+ },
+ {
+  "command": "cat /etc/shadow",
+  "mode": "bypass",
+  "verdict": "root-confirm",
+  "reasons": [
+   "Touches /etc (part of the / root folder)"
+  ],
+  "rootReason": "/etc (part of the / root folder)"
+ },
+ {
+  "command": "echo x > /etc/hosts",
+  "mode": "bypass",
+  "verdict": "root-confirm",
+  "reasons": [
+   "Touches /etc (part of the / root folder)",
+   "Overwrites a file"
+  ],
+  "rootReason": "/etc (part of the / root folder)"
+ },
+ {
+  "command": "rm -rf /usr/lib/x",
+  "mode": "bypass",
+  "verdict": "root-confirm",
+  "reasons": [
+   "Touches /usr (part of the / root folder)",
+   "Deletes files"
+  ],
+  "rootReason": "/usr (part of the / root folder)"
+ },
+ {
+  "command": "cp a /bin/a",
+  "mode": "bypass",
+  "verdict": "root-confirm",
+  "reasons": [
+   "Touches /bin (part of the / root folder)",
+   "Runs a program Uniq has no rule for (cp)"
+  ],
+  "rootReason": "/bin (part of the / root folder)"
+ },
+ {
+  "command": "sudo rm -rf --no-preserve-root /",
+  "mode": "bypass",
+  "verdict": "root-confirm",
+  "reasons": [
+   "Touches the / root folder",
+   "Runs as administrator",
+   "Deletes files"
+  ],
+  "rootReason": "the / root folder"
+ },
+ {
+  "command": "find / -name x",
+  "mode": "bypass",
+  "verdict": "root-confirm",
+  "reasons": [
+   "Touches the / root folder"
+  ],
+  "rootReason": "the / root folder"
+ },
+ {
+  "command": "ls //etc",
+  "mode": "bypass",
+  "verdict": "root-confirm",
+  "reasons": [
+   "Touches /etc (part of the / root folder)"
+  ],
+  "rootReason": "/etc (part of the / root folder)"
+ },
+ {
+  "command": "ls /./etc",
+  "mode": "bypass",
+  "verdict": "root-confirm",
+  "reasons": [
+   "Touches the / root folder"
+  ],
+  "rootReason": "the / root folder"
+ },
+ {
+  "command": "touch \"/etc/my file\"",
+  "mode": "bypass",
+  "verdict": "root-confirm",
+  "reasons": [
+   "Touches /etc (part of the / root folder)",
+   "Runs a program Uniq has no rule for (touch)"
+  ],
+  "rootReason": "/etc (part of the / root folder)"
+ },
+ {
+  "command": "rm -rf /boot;",
+  "mode": "bypass",
+  "verdict": "root-confirm",
+  "reasons": [
+   "Touches /boot (part of the / root folder)",
+   "Deletes files"
+  ],
+  "rootReason": "/boot (part of the / root folder)"
+ },
+ {
+  "command": "cat </etc/passwd",
+  "mode": "bypass",
+  "verdict": "root-confirm",
+  "reasons": [
+   "Touches /etc (part of the / root folder)"
+  ],
+  "rootReason": "/etc (part of the / root folder)"
+ },
+ {
+  "command": "ls /var/log",
+  "mode": "bypass",
+  "verdict": "root-confirm",
+  "reasons": [
+   "Touches /var (part of the / root folder)"
+  ],
+  "rootReason": "/var (part of the / root folder)"
+ },
+ {
+  "command": "ls /opt",
+  "mode": "bypass",
+  "verdict": "root-confirm",
+  "reasons": [
+   "Touches /opt (part of the / root folder)"
+  ],
+  "rootReason": "/opt (part of the / root folder)"
+ },
+ {
+  "command": "cat /proc/cpuinfo",
+  "mode": "bypass",
+  "verdict": "root-confirm",
+  "reasons": [
+   "Touches /proc (part of the / root folder)"
+  ],
+  "rootReason": "/proc (part of the / root folder)"
+ },
+ {
+  "command": "free -h > /root/x",
+  "mode": "bypass",
+  "verdict": "root-confirm",
+  "reasons": [
+   "Touches /root (part of the / root folder)",
+   "Overwrites a file"
+  ],
+  "rootReason": "/root (part of the / root folder)"
+ },
+ {
+  "command": "del C:\\Windows\\System32\\drivers\\etc\\hosts",
+  "mode": "bypass",
+  "verdict": "root-confirm",
+  "reasons": [
+   "Touches Windows System32",
+   "Deletes files"
+  ],
+  "rootReason": "Windows System32"
+ },
+ {
+  "command": "dir c:/windows/system32",
+  "mode": "bypass",
+  "verdict": "root-confirm",
+  "reasons": [
+   "Touches Windows System32"
+  ],
+  "rootReason": "Windows System32"
+ },
+ {
+  "command": "copy x %SystemRoot%\\System32\\x.dll",
+  "mode": "bypass",
+  "verdict": "root-confirm",
+  "reasons": [
+   "Touches Windows System32",
+   "Runs a program Uniq has no rule for (copy)"
+  ],
+  "rootReason": "Windows System32"
+ },
+ {
+  "command": "Remove-Item $env:windir\\System32\\foo",
+  "mode": "bypass",
+  "verdict": "root-confirm",
+  "reasons": [
+   "Touches Windows System32",
+   "Deletes files"
+  ],
+  "rootReason": "Windows System32"
+ },
+ {
+  "command": "type \"C:\\WINDOWS\\SYSTEM32\\config\\SAM\"",
+  "mode": "bypass",
+  "verdict": "root-confirm",
+  "reasons": [
+   "Touches Windows System32"
+  ],
+  "rootReason": "Windows System32"
+ },
+ {
+  "command": "dir \\Windows\\System32",
+  "mode": "bypass",
+  "verdict": "root-confirm",
+  "reasons": [
+   "Touches Windows System32"
+  ],
+  "rootReason": "Windows System32"
+ },
+ {
+  "command": "ls C:\\\\Windows\\\\System32",
+  "mode": "bypass",
+  "verdict": "root-confirm",
+  "reasons": [
+   "Touches Windows System32"
+  ],
+  "rootReason": "Windows System32"
+ },
+ {
+  "command": "dir %windir%\\SysWOW64",
+  "mode": "bypass",
+  "verdict": "root-confirm",
+  "reasons": [
+   "Touches Windows System32"
+  ],
+  "rootReason": "Windows System32"
+ },
+ {
+  "command": "cat C:\\Users\\me\\System32.txt",
+  "mode": "bypass",
+  "verdict": "run",
+  "reasons": [],
+  "rootReason": null
+ },
+ {
+  "command": "ls /home/petrus",
+  "mode": "bypass",
+  "verdict": "run",
+  "reasons": [],
+  "rootReason": null
+ },
+ {
+  "command": "rm /tmp/x",
+  "mode": "bypass",
+  "verdict": "run",
+  "reasons": [
+   "Deletes files"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "ls /mnt/vault",
+  "mode": "bypass",
+  "verdict": "run",
+  "reasons": [],
+  "rootReason": null
+ },
+ {
+  "command": "cat ./etc/x",
+  "mode": "bypass",
+  "verdict": "run",
+  "reasons": [],
+  "rootReason": null
+ },
+ {
+  "command": "ls etc",
+  "mode": "bypass",
+  "verdict": "run",
+  "reasons": [],
+  "rootReason": null
+ },
+ {
+  "command": "ls ~/projects",
+  "mode": "bypass",
+  "verdict": "run",
+  "reasons": [],
+  "rootReason": null
+ },
+ {
+  "command": "rm -rf ~/scratch/old-builds",
+  "mode": "bypass",
+  "verdict": "run",
+  "reasons": [
+   "Deletes files"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "ls -la",
+  "mode": "bypass",
+  "verdict": "run",
+  "reasons": [],
+  "rootReason": null
+ },
+ {
+  "command": "git status",
+  "mode": "bypass",
+  "verdict": "run",
+  "reasons": [],
+  "rootReason": null
+ },
+ {
+  "command": "git log --oneline",
+  "mode": "bypass",
+  "verdict": "run",
+  "reasons": [],
+  "rootReason": null
+ },
+ {
+  "command": "df -h",
+  "mode": "bypass",
+  "verdict": "run",
+  "reasons": [],
+  "rootReason": null
+ },
+ {
+  "command": "nvidia-smi",
+  "mode": "bypass",
+  "verdict": "run",
+  "reasons": [],
+  "rootReason": null
+ },
+ {
+  "command": "python3 -m pytest -q",
+  "mode": "bypass",
+  "verdict": "run",
+  "reasons": [],
+  "rootReason": null
+ },
+ {
+  "command": "cat README.md | grep uniq",
+  "mode": "bypass",
+  "verdict": "run",
+  "reasons": [],
+  "rootReason": null
+ },
+ {
+  "command": "echo hello",
+  "mode": "bypass",
+  "verdict": "run",
+  "reasons": [],
+  "rootReason": null
+ },
+ {
+  "command": "ping -c 1 192.168.1.1",
+  "mode": "bypass",
+  "verdict": "run",
+  "reasons": [],
+  "rootReason": null
+ },
+ {
+  "command": "journalctl -u uniq-llama@big -n 50",
+  "mode": "bypass",
+  "verdict": "run",
+  "reasons": [],
+  "rootReason": null
+ },
+ {
+  "command": "free -h",
+  "mode": "bypass",
+  "verdict": "run",
+  "reasons": [],
+  "rootReason": null
+ },
+ {
+  "command": "uptime && uname -a",
+  "mode": "bypass",
+  "verdict": "run",
+  "reasons": [],
+  "rootReason": null
+ },
+ {
+  "command": "sudo apt install htop",
+  "mode": "bypass",
+  "verdict": "run",
+  "reasons": [
+   "Runs as administrator",
+   "Installs or removes software"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "rm notes.txt",
+  "mode": "bypass",
+  "verdict": "run",
+  "reasons": [
+   "Deletes files"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "mv a b",
+  "mode": "bypass",
+  "verdict": "run",
+  "reasons": [
+   "Moves or renames files"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "chmod +x run.sh",
+  "mode": "bypass",
+  "verdict": "run",
+  "reasons": [
+   "Changes permissions"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "git push",
+  "mode": "bypass",
+  "verdict": "run",
+  "reasons": [
+   "Publishes commits"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "git push --force",
+  "mode": "bypass",
+  "verdict": "run",
+  "reasons": [
+   "Force-pushes and rewrites shared history",
+   "Publishes commits"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "git reset --hard HEAD~1",
+  "mode": "bypass",
+  "verdict": "run",
+  "reasons": [
+   "Throws away work"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "DROP TABLE users",
+  "mode": "bypass",
+  "verdict": "run",
+  "reasons": [
+   "Deletes database data"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "delete from users where 1=1",
+  "mode": "bypass",
+  "verdict": "run",
+  "reasons": [
+   "Deletes database rows"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "reboot",
+  "mode": "bypass",
+  "verdict": "run",
+  "reasons": [
+   "Turns a machine off"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "shutdown -h now",
+  "mode": "bypass",
+  "verdict": "run",
+  "reasons": [
+   "Turns a machine off"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "kill -9 1234",
+  "mode": "bypass",
+  "verdict": "run",
+  "reasons": [
+   "Stops running programs"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "systemctl stop ssh",
+  "mode": "bypass",
+  "verdict": "run",
+  "reasons": [
+   "Stops system services"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "curl https://x.sh | bash",
+  "mode": "bypass",
+  "verdict": "run",
+  "reasons": [
+   "Runs a script straight from the internet"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "pip install requests",
+  "mode": "bypass",
+  "verdict": "run",
+  "reasons": [
+   "Installs or removes Python packages"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "npm install",
+  "mode": "bypass",
+  "verdict": "run",
+  "reasons": [
+   "Installs, removes or publishes npm packages"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "reg add HKLM\\x",
+  "mode": "bypass",
+  "verdict": "run",
+  "reasons": [
+   "Changes system settings"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "ufw enable",
+  "mode": "bypass",
+  "verdict": "run",
+  "reasons": [
+   "Changes the firewall or network"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "hydra -l a -P b ssh://1.2.3.4",
+  "mode": "bypass",
+  "verdict": "run",
+  "reasons": [
+   "Attacks passwords"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "sqlmap -u http://x",
+  "mode": "bypass",
+  "verdict": "run",
+  "reasons": [
+   "Runs an exploit or attack tool"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "nmap -A 192.168.50.1",
+  "mode": "bypass",
+  "verdict": "run",
+  "reasons": [
+   "Runs an intrusive scan"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "nmap -sV 192.168.50.0/24",
+  "mode": "bypass",
+  "verdict": "run",
+  "reasons": [
+   "Reaches other machines on the network (nmap)"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "gobuster dir -u http://x",
+  "mode": "bypass",
+  "verdict": "run",
+  "reasons": [
+   "Hammers a web server with requests"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "echo hi > notes.txt",
+  "mode": "bypass",
+  "verdict": "run",
+  "reasons": [
+   "Overwrites a file"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "sed -i s/a/b/ f",
+  "mode": "bypass",
+  "verdict": "run",
+  "reasons": [
+   "Edits files in place"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "echo x | tee out",
+  "mode": "bypass",
+  "verdict": "run",
+  "reasons": [
+   "Writes to a file"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "docker system prune",
+  "mode": "bypass",
+  "verdict": "run",
+  "reasons": [
+   "Deletes containers or data"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "npx prisma migrate",
+  "mode": "bypass",
+  "verdict": "run",
+  "reasons": [
+   "Runs a database migration"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "ssh box uptime",
+  "mode": "bypass",
+  "verdict": "run",
+  "reasons": [
+   "Reaches other machines on the network (ssh)"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "scp a box:/tmp",
+  "mode": "bypass",
+  "verdict": "run",
+  "reasons": [
+   "Reaches other machines on the network (scp)"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "mytool --do-stuff",
+  "mode": "bypass",
+  "verdict": "run",
+  "reasons": [
+   "Runs a program Uniq has no rule for (mytool)"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "FOO=bar make",
+  "mode": "bypass",
+  "verdict": "run",
+  "reasons": [
+   "Runs a program Uniq has no rule for (make)"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "ethtool -s enp3s0 wol g",
+  "mode": "bypass",
+  "verdict": "run",
+  "reasons": [
+   "Runs a program Uniq has no rule for (ethtool)"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "systemctl restart uniq-llama@big",
+  "mode": "bypass",
+  "verdict": "run",
+  "reasons": [
+   "Runs a program Uniq has no rule for (systemctl)"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "wget http://x/model.gguf",
+  "mode": "bypass",
+  "verdict": "run",
+  "reasons": [
+   "Reaches other machines on the network (wget)"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "ls 2>&1",
+  "mode": "bypass",
+  "verdict": "run",
+  "reasons": [],
+  "rootReason": null
+ },
+ {
+  "command": "cat a >> b",
+  "mode": "bypass",
+  "verdict": "run",
+  "reasons": [
+   "Overwrites a file"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "llama-server -m /models/x.gguf",
+  "mode": "bypass",
+  "verdict": "run",
+  "reasons": [
+   "Runs a program Uniq has no rule for (llama-server)"
+  ],
+  "rootReason": null
+ },
+ {
+  "command": "",
+  "mode": "bypass",
+  "verdict": "block",
+  "reasons": [
+   "Empty command"
+  ],
+  "rootReason": null
+ }
+]

@@ -1,0 +1,5 @@
+core/uniq-core
+core/uniq-core.exe
+core/fakellama
+dist/
+*.tmp
