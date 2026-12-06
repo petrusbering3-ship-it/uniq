@@ -2,10 +2,7 @@
 // home-screen app files (manifest, icons). `node build-standalone.js` refreshes them.
 package webui
 
-import (
-	"embed"
-	_ "embed"
-)
+import "embed"
 
 //go:embed index.html
 var HTML []byte

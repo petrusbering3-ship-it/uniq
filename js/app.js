@@ -1342,6 +1342,7 @@
     }
     var rin = el('input', { class: 'text-in', placeholder: 'https://pi.your-tailnet.ts.net:8443', 'aria-label': 'Address the Pi printed' });
     var save = el('button', { class: 'btn primary', text: 'Save', onclick: function () {
+      if (!rin.value.trim()) { toast('Paste the https address the Pi printed', { bad: true }); return; }
       Core.post('/api/phone', { remote: rin.value }).then(function (r) {
         if (!r.ok) { toast((r.data && r.data.error) || 'Not saved', { bad: true }); return; }
         drawPhone(g, r.data); toast('Saved. Scan the new code once on the phone.');
@@ -1800,7 +1801,10 @@
     // opened from the phone QR code (?t=token). The token stays in the address on
     // purpose: iOS starts a home-screen app from the address it was added from.
     var tok = /[?&]t=([A-Za-z0-9_-]+)/.exec(location.search) || /^#token=([A-Za-z0-9_-]+)/.exec(location.hash);
-    if (tok) { state.settings.coreToken = tok[1]; S.save(); if (/^#token=/.test(location.hash)) history.replaceState(null, '', location.pathname + location.search + '#/'); }
+    // Only take it when it is a link not seen before, so a token typed in Settings
+    // (after New link) is not overwritten by the old one in the home-screen address.
+    if (tok && tok[1] !== state.settings.urlToken) { state.settings.coreToken = tok[1]; state.settings.urlToken = tok[1]; S.save(); }
+    if (tok && /^#token=/.test(location.hash)) history.replaceState(null, '', location.pathname + location.search + '#/');
     document.body.dataset.mode = state.mode;
     if (WP) {
       WP.init($('#wallpaper'));

@@ -116,10 +116,9 @@ func (m *Manager) Set(on, rotate bool) (Info, error) {
 		m.s.Token = newToken()
 	}
 	m.s.On = on
-	b, _ := json.MarshalIndent(m.s, "", "  ")
+	err := m.saveLocked()
 	m.mu.Unlock()
-	os.MkdirAll(m.DataDir, 0o755)
-	if err := os.WriteFile(m.file(), b, 0o600); err != nil {
+	if err != nil {
 		return m.Info(), err
 	}
 	m.stop()
@@ -202,30 +201,35 @@ func (m *Manager) SetRemote(remote string) (Info, error) {
 		if err != nil || u.Scheme != "https" || u.Host == "" || u.Path != "" || u.RawQuery != "" {
 			return m.Info(), errors.New("use the https address the Pi printed, like https://pi.tail1234.ts.net:8443")
 		}
-		remote = "https://" + u.Host
+		// as a browser writes it in Origin: lower case, no default port
+		remote = "https://" + strings.TrimSuffix(strings.ToLower(u.Host), ":443")
 	}
 	m.mu.Lock()
 	m.s.Remote = remote
-	b, _ := json.MarshalIndent(m.s, "", "  ")
+	err := m.saveLocked()
 	m.mu.Unlock()
+	return m.Info(), err
+}
+
+// saveLocked writes phone.json; m.mu must be held, so concurrent Set and
+// SetRemote calls cannot write an older snapshot over a newer one.
+func (m *Manager) saveLocked() error {
+	b, _ := json.MarshalIndent(m.s, "", "  ")
 	os.MkdirAll(m.DataDir, 0o755)
-	return m.Info(), os.WriteFile(m.file(), b, 0o600)
+	return os.WriteFile(m.file(), b, 0o600)
 }
 
 // AllowedOrigin: the page's own origin, or the Tailscale address.
-func (m *Manager) AllowedOrigin(origin, host, fwdHost string) bool {
+// X-Forwarded-Host is not trusted: any device on the LAN can send it, and the
+// relay keeps the original Host anyway.
+func (m *Manager) AllowedOrigin(origin, host string) bool {
 	m.mu.Lock()
 	remote := m.s.Remote
 	m.mu.Unlock()
 	if remote != "" && origin == remote {
 		return true
 	}
-	for _, h := range []string{host, fwdHost} {
-		if h != "" && (origin == "http://"+h || origin == "https://"+h) {
-			return true
-		}
-	}
-	return false
+	return host != "" && (origin == "http://"+host || origin == "https://"+host)
 }
 
 // QR is a PNG of the link (address + token).

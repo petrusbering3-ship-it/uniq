@@ -38,7 +38,13 @@ func TestRelayForwardsAndStreams(t *testing.T) {
 		for i := 0; i < 3; i++ {
 			fmt.Fprintf(w, "data: %d\n\n", i)
 			w.(http.Flusher).Flush()
-			time.Sleep(150 * time.Millisecond)
+			// a long gap, so only streaming can deliver the first event in time;
+			// ends early when the client hangs up
+			select {
+			case <-r.Context().Done():
+				return
+			case <-time.After(3 * time.Second):
+			}
 		}
 	}))
 	defer laptop.Close()
@@ -50,19 +56,26 @@ func TestRelayForwardsAndStreams(t *testing.T) {
 	req.Header.Set("Authorization", "Bearer tok")
 	start := time.Now()
 	r, err := http.DefaultClient.Do(req)
-	if err != nil || r.StatusCode != 200 {
-		t.Fatalf("%v %v", err, r.Status)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.StatusCode != 200 {
+		t.Fatalf("status %s", r.Status)
 	}
 	sc := bufio.NewScanner(r.Body)
 	sc.Scan()
-	if first := time.Since(start); sc.Text() != "data: 0" || first > 300*time.Millisecond {
+	if first := time.Since(start); sc.Text() != "data: 0" || first > 2*time.Second {
 		t.Fatalf("first event %q after %v: not streamed", sc.Text(), first)
 	}
 	r.Body.Close()
 
 	// laptop off: a clear message, not a hang
 	laptop.Close()
-	r, _ = http.Get(pi.URL + "/")
+	r, err = http.Get(pi.URL + "/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Body.Close()
 	if r.StatusCode != 502 {
 		t.Fatalf("laptop off: %d", r.StatusCode)
 	}

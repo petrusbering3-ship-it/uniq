@@ -118,7 +118,7 @@ func (s *Server) phoneGuard(next http.Handler) http.Handler {
 			http.Error(w, "phone access is off", http.StatusServiceUnavailable)
 			return
 		}
-		if origin := r.Header.Get("Origin"); origin != "" && !s.Phone.AllowedOrigin(origin, r.Host, r.Header.Get("X-Forwarded-Host")) {
+		if origin := r.Header.Get("Origin"); origin != "" && !s.Phone.AllowedOrigin(origin, r.Host) {
 			jsonErr(w, http.StatusForbidden, "origin not allowed: "+origin)
 			return
 		}

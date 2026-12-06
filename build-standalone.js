@@ -49,5 +49,5 @@ for (const f of ['icon-180.png', 'icon-192.png', 'icon-512.png']) {
 console.log('Wrote core/internal/webui/index.html (+ manifest and icons)');
 // sanity: no leftover external refs
 // assets/icons is fine: uniq-core serves the home-screen icon next to the page
-const leftover = (html.match(/(href|src)="(css|js|assets\/(?!icons\/))/g) || []);
+const leftover = (html.match(/(href|src)="(css|js|assets(?!\/icons))\//g) || []);
 if (leftover.length) { console.error('WARNING: leftover external refs:', leftover); process.exit(1); }
