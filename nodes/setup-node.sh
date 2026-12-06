@@ -22,6 +22,7 @@ set -euo pipefail
 NAME="" GPU=0 HEAD=0 DUAL=0 MGMT_KEY="" LAN="" LLAMA_REF="master" SWAP_GB=3 PEERS=""
 BIG_MODEL="-hfr huihui-ai/Huihui-Qwen3.8-27B-abliterated-GGUF -hff Huihui-Qwen3.8-27B-abliterated-Q4_K.gguf"  # 16.8 GB
 SMALL_MODEL="-hfr Qwen/Qwen3-8B-GGUF -hff Qwen3-8B-Q4_K_M.gguf"  # 5 GB
+FAST_MODEL="-hfr huihui-ai/Huihui-Qwen3.8-27B-abliterated-GGUF -hff Huihui-Qwen3.8-27B-abliterated-GSQ-RCO-IQ3_S-mtp.gguf"  # 12.1 GB, with MTP head
 
 usage() { sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; cat <<EOF
 
@@ -208,10 +209,11 @@ if [ "$HEAD" = 1 ]; then
       [ -n "$host" ] || continue
       if [ "$n" = pc ]; then out="$out,$host:50052,$host:50053"; else out="$out,$host:50052"; fi
     done
-    echo "${out#,}"
+    # the box's own rpc-server, so its RAM holds layers too
+    echo "${out#,},127.0.0.1:50052"
   }
   [ -n "$PEERS" ] || note "no --peers given: edit RPC= in /etc/uniq/model-*.env by hand"
-  write_profile() { # name model rpc
+  write_profile() { # name model rpc [extra]
     local f="/etc/uniq/model-$1.env"
     if [ -f "$f" ] && ! grep -q '^# managed by setup-node.sh' "$f"; then
       ok "$f was edited by hand, left alone"; return
@@ -222,12 +224,16 @@ MODEL_ARGS=$2
 RPC=$3
 NGL=99
 CTX=16384
-EXTRA=--jinja --cache-type-k q8_0 --cache-type-v q8_0 --flash-attn on
+EXTRA=--jinja --cache-type-k q8_0 --cache-type-v q8_0 --flash-attn on ${4:-}
 EOF
     ok "profile $1 -> $f"
   }
-  write_profile big "$BIG_MODEL" "$(rpc_for 'pc laptop')"
-  write_profile small "$SMALL_MODEL" "$(rpc_for 'laptop')"
+  # --spec-default: speculative decoding from text already in the chat (no extra model)
+  write_profile big "$BIG_MODEL" "$(rpc_for 'pc laptop')" "--spec-default"
+  write_profile small "$SMALL_MODEL" "$(rpc_for 'laptop')" "--spec-default"
+  # fast: a smaller quant of the same model with its own draft head (MTP), often 1.5-2x
+  # faster, slightly lower quality. Use it with "big": {"profile": "fast", "sizeGB": 12.1} in uniq.json.
+  write_profile fast "$FAST_MODEL" "$(rpc_for 'pc laptop')" "--spec-type draft-mtp"
   cat > /etc/systemd/system/uniq-llama@.service <<'EOF'
 [Unit]
 Description=Uniq llama-server, profile %i
@@ -237,9 +243,11 @@ Wants=network-online.target
 [Service]
 User=uniq
 EnvironmentFile=/etc/uniq/model-%i.env
+# uniq-core's layer plan (written by uniq-switch): overrides RPC, adds the split
+EnvironmentFile=-/etc/uniq/split-%i.env
 Environment=LLAMA_CACHE=/var/lib/uniq/models
 ExecStartPre=+/bin/sh -c 'echo %i > /var/lib/uniq/active-profile'
-ExecStart=/bin/sh -c 'exec /usr/local/bin/llama-server $MODEL_ARGS $${RPC:+--rpc $RPC} -ngl $NGL -c $CTX --host 0.0.0.0 --port 8080 $EXTRA'
+ExecStart=/bin/sh -c 'exec /usr/local/bin/llama-server $MODEL_ARGS $${RPC:+--rpc $RPC} $${TS:+--tensor-split $TS} -ngl $NGL -c $CTX --host 0.0.0.0 --port 8080 $EXTRA'
 Restart=on-failure
 RestartSec=5
 TimeoutStartSec=0
@@ -250,16 +258,40 @@ EOF
   install -d -o uniq -g uniq /var/lib/uniq/models
   cat > /usr/local/bin/uniq-switch <<'EOF'
 #!/bin/sh
-# uniq-switch big|small: stop the other profile, start this one.
+# uniq-switch <profile> [--rpc host:port,...] [--split n,n,...]
+# Stops the other profiles and starts this one. uniq-core passes the layer split
+# it worked out from each node's memory; it lands in /etc/uniq/split-<profile>.env.
 set -e
-case "$1" in big|small) ;; *) echo "usage: uniq-switch big|small" >&2; exit 2 ;; esac
-for u in $(systemctl list-units --plain --no-legend --all 'uniq-llama@*' | awk '{print $1}'); do
-  [ "$u" = "uniq-llama@$1.service" ] || systemctl stop "$u"
+usage() { echo "usage: uniq-switch <profile> [--rpc host:port,...] [--split n,n,...]" >&2; exit 2; }
+P="${1:-}"
+echo "$P" | grep -Eq '^[a-z0-9-]+$' || usage
+[ -f "/etc/uniq/model-$P.env" ] || { echo "no profile $P (/etc/uniq/model-$P.env)" >&2; exit 2; }
+shift
+RPC_SET="" TS_SET=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --rpc) [ $# -ge 2 ] || usage; echo "$2" | grep -Eq '^[A-Za-z0-9.:,-]+$' || usage; RPC_SET="$2"; shift 2 ;;
+    --split) [ $# -ge 2 ] || usage; echo "$2" | grep -Eq '^[0-9.,]+$' || usage; TS_SET="$2"; shift 2 ;;
+    *) usage ;;
+  esac
 done
-systemctl disable -q uniq-llama@big uniq-llama@small 2>/dev/null || true
-systemctl enable -q "uniq-llama@$1"
-systemctl restart "uniq-llama@$1"
-echo "loading $1"
+if [ -n "$RPC_SET" ] || [ -n "$TS_SET" ]; then
+  {
+    echo "# written by uniq-switch from uniq-core's layer plan"
+    if [ -n "$RPC_SET" ]; then echo "RPC=$RPC_SET"; fi
+    if [ -n "$TS_SET" ]; then echo "TS=$TS_SET"; fi
+  } > "/etc/uniq/split-$P.env"
+fi
+for u in $(systemctl list-units --plain --no-legend --all 'uniq-llama@*' | awk '{print $1}'); do
+  [ "$u" = "uniq-llama@$P.service" ] || systemctl stop "$u"
+done
+for f in /etc/uniq/model-*.env; do
+  n=$(basename "$f" .env); n=${n#model-}
+  [ "$n" = "$P" ] || systemctl disable -q "uniq-llama@$n" 2>/dev/null || true
+done
+systemctl enable -q "uniq-llama@$P"
+systemctl restart "uniq-llama@$P"
+echo "loading $P"
 EOF
   chmod 755 /usr/local/bin/uniq-switch
   echo 'uniq ALL=(root) NOPASSWD: /usr/local/bin/uniq-switch' > /etc/sudoers.d/uniq

@@ -1278,6 +1278,7 @@
     g.appendChild(el('p', { class: 'hint', text: 'Loading…' }));
     Core.get('/api/setup').then(function (r) {
       clear(g); g.appendChild(el('h2', { text: 'Setup' }));
+      if (r.status === 404) { g.remove(); return; } // on the phone: setup is only shown on the laptop
       if (!r.ok || !r.data) { g.appendChild(el('p', { class: 'hint', text: 'Could not read the setup: ' + ((r.data && r.data.error) || r.status) })); return; }
       var d = r.data;
       var mcp = d.mcp || {};
@@ -1293,6 +1294,39 @@
       }
     });
     return g;
+  }
+  // ---- settings: phone (the same app over the home Wi-Fi, token in a QR code) ----
+  function phoneGroup() {
+    var g = group('Phone');
+    g.id = 'phone-group';
+    Core.get('/api/phone').then(function (r) { if (!r.ok) { g.remove(); return; } drawPhone(g, r.data); });
+    return g;
+  }
+  function drawPhone(g, p) {
+    clear(g); g.appendChild(el('h2', { text: 'Phone' }));
+    var on = !!p.on;
+    var sw = el('button', { class: 'switch', role: 'switch', 'aria-checked': String(on), 'aria-label': 'Phone access' }, [
+      el('span', { class: 'sw-fill', 'aria-hidden': 'true' }), el('span', { class: 'sw-knob', 'aria-hidden': 'true' })]);
+    sw.addEventListener('click', function () {
+      sw.setAttribute('aria-checked', String(!on)); animateSwitch(sw, !on);
+      Core.post('/api/phone', { on: !on }).then(function (r) {
+        if (!r.ok) { toast((r.data && r.data.error) || 'uniq-core refused', { bad: true }); }
+        setTimeout(function () { drawPhone(g, r.ok ? r.data : p); }, 320); // let the switch finish moving
+      });
+    });
+    g.appendChild(settingRow('Use Uniq on your phone', on ? 'Point the phone camera at the code. Same Wi-Fi as this laptop.' : 'Opens Uniq on your phone over the home Wi-Fi with a private link. Nothing leaves your network.',
+      el('div', { class: 'switch-wrap' }, [el('span', { class: 'switch-state', 'aria-hidden': 'true', text: on ? 'On' : 'Off' }), sw])));
+    if (!on) return;
+    if (p.error) { g.appendChild(el('p', { class: 'hint', text: 'Not reachable yet: ' + p.error })); return; }
+    var img = el('img', { class: 'qr', alt: 'QR code that opens Uniq on the phone' });
+    Core.blob('/api/phone/qr.png').then(function (u) { if (u) img.src = u; });
+    g.appendChild(el('div', { class: 'phone-qr' }, [img, el('div', {}, [
+      el('code', { text: p.addr }),
+      el('p', { class: 'hint', text: 'The first time, Windows may ask whether Uniq may use private networks. Allow it, or the phone cannot connect.' }),
+      el('button', { class: 'btn sm', text: 'New link', onclick: function () {
+        Core.post('/api/phone', { on: true, newToken: true }).then(function (r) { if (r.ok) { drawPhone(g, r.data); toast('New link made. Phones with the old one are logged out.'); } });
+      } })
+    ])]));
   }
   function copyLine(text, label) {
     var b = el('button', { class: 'btn sm', text: 'Copy', onclick: function () { copyText(text); toast('Copied'); } });
@@ -1340,6 +1374,9 @@
         el('small', { text: n.host }),
         el('small', { text: label[n.state] || n.state })
       ]);
+      var sbox = el('div', { class: 'mstats', id: 'mstats-' + n.name });
+      fillStats(sbox, n.stats || (Core.stats && Core.stats[n.name]));
+      card.appendChild(sbox);
       if (n.state !== 'up' && n.canWake) card.appendChild(el('button', { class: 'btn sm', text: 'Wake', onclick: function () {
         Core.post('/api/cluster/wake', { node: n.name }).then(function (r) { toast(r.ok ? 'Wake-on-LAN packet sent to ' + n.name : (r.data.error || 'Could not wake ' + n.name), { bad: !r.ok }); });
       } }));
@@ -1354,8 +1391,42 @@
     sel.addEventListener('change', function () {
       Core.post('/api/cluster/profile', { profile: sel.value }).then(function (r) { toast(r.ok ? 'Model choice saved' : (r.data.error || 'uniq-core refused'), { bad: !r.ok }); });
     });
+    if (c.plan) g1.appendChild(planRow(c.plan));
     g1.appendChild(settingRow('Model choice', 'Automatic loads the big model when the PC is in Debian and the small one when it is in Windows. Never mid-answer.', sel));
     if (c.lastSwitch && c.lastSwitch.indexOf('0001') !== 0) g1.appendChild(el('p', { class: 'hint', text: 'Last switch: ' + new Date(c.lastSwitch).toLocaleString() }));
+  }
+
+  // live RAM / GPU / temperature on a machine card (uniq-core reads them over ssh every check)
+  function fillStats(box, st) {
+    clear(box);
+    if (!st || !st.memTotalMB) return;
+    var gbs = function (mb) { return (mb / 1024).toFixed(1); };
+    var used = st.memTotalMB - st.memAvailMB;
+    box.appendChild(bar('RAM', gbs(used) + ' / ' + gbs(st.memTotalMB) + ' GB', used / st.memTotalMB));
+    (st.gpus || []).forEach(function (g) {
+      box.appendChild(bar('GPU', gbs(g.memUsedMB) + ' / ' + gbs(g.memTotalMB) + ' GB · ' + g.utilPct + '%', g.memUsedMB / Math.max(1, g.memTotalMB)));
+    });
+    var bits = [];
+    if (st.cpus) bits.push('load ' + st.load1.toFixed(1) + ' / ' + st.cpus);
+    var temp = Math.max(st.tempC || 0, ((st.gpus || [])[0] || {}).tempC || 0);
+    if (temp) bits.push(temp + '°C');
+    if (st.swapUsedMB > 64) bits.push('swap ' + gbs(st.swapUsedMB) + ' GB');
+    if (bits.length) box.appendChild(el('small', { class: temp >= 85 ? 'hot' : null, text: bits.join(' · ') }));
+  }
+  function bar(name, text, frac) {
+    var pct = Math.round(Math.min(1, Math.max(0, frac)) * 100);
+    return el('div', { class: 'mbar' + (pct >= 92 ? ' full' : '') }, [
+      el('small', {}, [el('span', { text: name }), el('span', { text: text })]),
+      el('div', { class: 'mem' }, el('i', { style: 'width:' + pct + '%' }))
+    ]);
+  }
+  function planRow(p) {
+    var badge = !p.known ? 'measuring' : p.fits ? 'fits' : p.swapOnly ? 'needs swap' : "doesn't fit";
+    var g = el('div', {}, [settingRow('Layer split (' + p.profile + ')', p.note, el('span', { class: 'badge' + (p.fits && p.known ? ' on' : ''), text: badge }))]);
+    if (p.known && (p.slots || []).length) {
+      g.appendChild(el('p', { class: 'hint', text: p.slots.map(function (s) { return s.node + ' ' + s.kind + ' ' + s.shareGB + ' GB'; }).join(' · ') }));
+    }
+    return g;
   }
 
   // ---- settings ----
@@ -1366,7 +1437,7 @@
     inner.appendChild(el('h1', { class: 'page-title', text: 'Settings' }));
 
     inner.appendChild(coreGroup());
-    if (Core.online) inner.appendChild(setupGroup());
+    if (Core.online) { inner.appendChild(setupGroup()); inner.appendChild(phoneGroup()); }
     inner.appendChild(clusterGroup());
 
     // safety
@@ -1479,7 +1550,7 @@
     sb.appendChild(el('button', { class: 'sb-btn', 'aria-label': 'Change mode', html: 'mode: <span class="mode-chip">' + cap(state.mode) + '</span>', onclick: function () { location.hash = '#/settings'; } }));
     var am = activeModel();
     sb.appendChild(el('span', { class: 'hide-sm', text: am.name + (am.note ? ' (' + am.note + ')' : '') }));
-    sb.appendChild(el('span', { style: 'color:var(--faint)', text: 'v0.7.0' }));
+    sb.appendChild(el('span', { style: 'color:var(--faint)', text: 'v0.8.0' }));
   }
 
   function renderNav() {
@@ -1704,6 +1775,9 @@
   function boot() {
     var res = S.load();
     state = S.get();
+    // opened from the phone QR code: keep the token, drop it from the address bar
+    var tok = /^#token=([A-Za-z0-9_-]+)/.exec(location.hash);
+    if (tok) { state.settings.coreToken = tok[1]; S.save(); history.replaceState(null, '', location.pathname + '#/'); }
     document.body.dataset.mode = state.mode;
     if (WP) {
       WP.init($('#wallpaper'));
@@ -1722,6 +1796,13 @@
   }
   function connectCore() {
     Core.on('status', function (online) {
+      // tell the user once when the tray app updated itself
+      var b = online && Core.info && Core.info.build;
+      if (b && b !== 'dev') {
+        var seen = localStorage.getItem('uniq.build');
+        if (seen && seen !== b) toast('Uniq updated to build ' + b, { ms: 6000 });
+        localStorage.setItem('uniq.build', b);
+      }
       renderStatusbar(); renderRpanel();
       toast(online ? 'Connected to uniq-core: real model and commands' : 'uniq-core went offline. Demo mode until it is back.', { bad: !online });
       var sc = document.body.dataset.screen;
@@ -1732,6 +1813,10 @@
       renderStatusbar();
       var g = $('#cluster-group');
       if (g && document.body.dataset.screen === 'settings' && !g.contains(document.activeElement)) g.replaceWith(clusterGroup());
+    });
+    Core.on('stats', function (m) {
+      Core.stats = Object.assign(Core.stats || {}, m);
+      Object.keys(m).forEach(function (name) { var b = $('#mstats-' + name); if (b) fillStats(b, m[name]); });
     });
     Core.on('task', function (t) {
       if (document.body.dataset.screen === 'tasks') drawTaskList();

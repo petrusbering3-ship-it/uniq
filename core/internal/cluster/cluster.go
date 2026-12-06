@@ -21,6 +21,7 @@ import (
 	"uniq/internal/config"
 	"uniq/internal/llm"
 	"uniq/internal/runner"
+	"uniq/internal/stats"
 )
 
 type NodeStatus struct {
@@ -32,6 +33,8 @@ type NodeStatus struct {
 	UpStreak   int          `json:"upStreak"`
 	DownStreak int          `json:"downStreak"`
 	CanWake    bool         `json:"canWake"`
+	// Stats: memory, GPU, load and temperature right now (nil = not reachable over ssh).
+	Stats *stats.Node `json:"stats,omitempty"`
 }
 
 type Status struct {
@@ -49,6 +52,8 @@ type Status struct {
 	LastSwitch time.Time    `json:"lastSwitch,omitempty"`
 	LastError  string       `json:"lastError,omitempty"`
 	Checked    time.Time    `json:"checked"`
+	// Plan: how the wanted (or loaded) model is split over the nodes, and whether it fits.
+	Plan *Plan `json:"plan,omitempty"`
 }
 
 type Controller struct {
@@ -61,13 +66,16 @@ type Controller struct {
 	OnChange func(Status)
 	// OnNodeUp is called the first time a node comes up, with /etc/uniq/node.json from it.
 	OnNodeInfo func(node string, info map[string]any)
+	// OnStats is called after every check with fresh node stats (for the live view).
+	OnStats func(map[string]*stats.Node)
 
 	busy    atomic.Int32
 	mu      sync.Mutex
 	st      Status
 	streaks map[string]*NodeStatus
 	infoGot map[string]bool
-	known   bool // active profile read from the head yet
+	mem     map[string]*stats.Node // last stats seen per node, kept while it is away
+	known   bool                   // active profile read from the head yet
 	lastSig string
 	// after a failed switch, wait before trying the same profile again
 	failedProfile string
@@ -75,7 +83,7 @@ type Controller struct {
 }
 
 func New(cfg *config.Config, l *llm.Client, ex runner.Executor) *Controller {
-	c := &Controller{cfg: cfg, llm: l, ex: ex, Now: time.Now, streaks: map[string]*NodeStatus{}, infoGot: map[string]bool{}}
+	c := &Controller{cfg: cfg, llm: l, ex: ex, Now: time.Now, streaks: map[string]*NodeStatus{}, infoGot: map[string]bool{}, mem: map[string]*stats.Node{}}
 	c.Dial = func(ctx context.Context, addr string) bool {
 		d := net.Dialer{Timeout: 1500 * time.Millisecond}
 		conn, err := d.DialContext(ctx, "tcp", addr)
@@ -98,6 +106,9 @@ func (c *Controller) Busy() func() {
 	var once sync.Once
 	return func() { once.Do(func() { c.busy.Add(-1) }) }
 }
+
+// Active reports whether an answer is streaming right now.
+func (c *Controller) Active() bool { return c.busy.Load() > 0 }
 
 func (c *Controller) Status() Status {
 	c.mu.Lock()
@@ -195,6 +206,19 @@ func (c *Controller) Tick(ctx context.Context) {
 			ns.UpStreak = 0
 		}
 	}
+	reach := []config.Node{}
+	for _, n := range c.cfg.Nodes {
+		if st := c.streaks[n.Name].State; (st == "up" || st == "partial") && n.SSH != "" {
+			reach = append(reach, n)
+		}
+	}
+	c.mu.Unlock()
+	fresh := c.collectStats(ctx, reach)
+	c.mu.Lock()
+	for name, st := range fresh {
+		c.mem[name] = st
+	}
+
 	c.st.Nodes = c.st.Nodes[:0]
 	pcWin := false
 	for _, n := range c.cfg.Nodes {
@@ -204,6 +228,7 @@ func (c *Controller) Tick(ctx context.Context) {
 			ports[k] = v
 		}
 		ns.Ports = ports
+		ns.Stats = fresh[n.Name]
 		c.st.Nodes = append(c.st.Nodes, ns)
 		if ns.State == "windows" {
 			pcWin = true
@@ -219,9 +244,15 @@ func (c *Controller) Tick(ctx context.Context) {
 	ok, msg := c.llm.Health(ctx)
 	c.mu.Lock()
 	c.st.LlamaOK, c.st.LlamaMsg = ok, msg
-	desired := c.decide()
+	desired, why := c.decide()
 	c.st.Desired = desired
-	c.st.Waiting = ""
+	c.st.Waiting = why
+	c.st.Plan = nil
+	if p := c.planFor(desired); p != nil {
+		c.st.Plan = p
+	} else if p := c.planFor(c.st.Profile); p != nil {
+		c.st.Plan = p
+	}
 	shouldSwitch := desired != "" && desired != c.st.Profile && !c.st.Switching
 	if shouldSwitch && desired == c.failedProfile && now.Before(c.retryAt) {
 		c.st.Waiting = "last switch failed, retrying at " + c.retryAt.Format("15:04:05")
@@ -263,6 +294,9 @@ func (c *Controller) Tick(ctx context.Context) {
 	if changed && c.OnChange != nil {
 		c.OnChange(st)
 	}
+	if len(fresh) > 0 && c.OnStats != nil {
+		c.OnStats(fresh)
+	}
 	for _, n := range newlyUp {
 		c.fetchNodeInfo(ctx, n)
 	}
@@ -287,13 +321,14 @@ func (c *Controller) modelName(p string) string {
 	return ""
 }
 
-// decide must be called with c.mu held.
-func (c *Controller) decide() string {
+// decide picks the profile to run, and says why when it holds back.
+// Must be called with c.mu held.
+func (c *Controller) decide() (string, string) {
 	if c.st.Manual != "" {
-		return c.st.Manual
+		return c.st.Manual, ""
 	}
 	if !c.st.AutoSwitch {
-		return c.st.Profile
+		return c.st.Profile, ""
 	}
 	allUp := func(names []string, streak int) bool {
 		for _, n := range names {
@@ -313,17 +348,78 @@ func (c *Controller) decide() string {
 		return false
 	}
 	big, small := c.cfg.Big, c.cfg.Small
-	if allUp(big.Needs, c.cfg.UpChecks) {
-		return big.Profile
-	}
-	// Hysteresis: one missed check does not drop the big model.
-	if c.st.Profile == big.Profile && !anyGone(big.Needs) {
-		return big.Profile
+	why := ""
+	if p := MakePlan(c.cfg, big, c.mem); !p.Fits && !p.SwapOnly {
+		// the nodes are there but their memory is not enough: stay small
+		why = "big model " + p.Note
+	} else {
+		if allUp(big.Needs, c.cfg.UpChecks) {
+			return big.Profile, ""
+		}
+		// Hysteresis: one missed check does not drop the big model.
+		if c.st.Profile == big.Profile && !anyGone(big.Needs) {
+			return big.Profile, ""
+		}
 	}
 	if allUp(small.Needs, 1) {
-		return small.Profile
+		return small.Profile, why
 	}
-	return ""
+	return "", why
+}
+
+// planFor returns the split for a profile ("" or unknown = nil). Needs c.mu.
+func (c *Controller) planFor(profile string) *Plan {
+	for _, m := range []config.Model{c.cfg.Big, c.cfg.Small} {
+		if profile != "" && m.Profile == profile {
+			p := MakePlan(c.cfg, m, c.mem)
+			return &p
+		}
+	}
+	return nil
+}
+
+// switchArgs is the layer split handed to uniq-switch, once every node's
+// memory is known. Empty = let llama-server split evenly.
+func (c *Controller) switchArgs(profile string) string {
+	c.mu.Lock()
+	p := c.planFor(profile)
+	c.mu.Unlock()
+	if p == nil || !p.Known || len(p.Slots) == 0 || p.NeedGB <= 0 {
+		return ""
+	}
+	return "--rpc " + p.RPCList() + " --split " + p.Split()
+}
+
+// collectStats asks each reachable node for its memory, GPU and load, in parallel.
+func (c *Controller) collectStats(ctx context.Context, nodes []config.Node) map[string]*stats.Node {
+	out := map[string]*stats.Node{}
+	if c.ex == nil || len(nodes) == 0 {
+		return out
+	}
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	for _, n := range nodes {
+		wg.Add(1)
+		go func(n config.Node) {
+			defer wg.Done()
+			cctx, cancel := context.WithTimeout(ctx, 6*time.Second)
+			defer cancel()
+			txt, code, err := runner.Capture(cctx, c.ex, n.SSH, stats.Command)
+			if err != nil || code != 0 {
+				return
+			}
+			st := stats.Parse(txt)
+			if st.MemTotalMB == 0 {
+				return
+			}
+			st.At = c.Now()
+			mu.Lock()
+			out[n.Name] = &st
+			mu.Unlock()
+		}(n)
+	}
+	wg.Wait()
+	return out
 }
 
 func (c *Controller) headTarget() string {
@@ -338,6 +434,12 @@ func (c *Controller) load(ctx context.Context, profile string) error {
 		return errors.New("no executor")
 	}
 	cmd := strings.ReplaceAll(c.cfg.SwitchCommand, "{profile}", profile)
+	args := c.switchArgs(profile)
+	if strings.Contains(cmd, "{args}") {
+		cmd = strings.TrimSpace(strings.ReplaceAll(cmd, "{args}", args))
+	} else if args != "" {
+		cmd += " " + args
+	}
 	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
 	out, code, err := runner.Capture(ctx, c.ex, c.headTarget(), cmd)

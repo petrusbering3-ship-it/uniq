@@ -46,6 +46,11 @@
   C.get = function (path) { return wrap(req('GET', path)); };
   C.post = function (path, body) { return wrap(req('POST', path, body || {})); };
   C.put = function (path, body) { return wrap(req('PUT', path, body || {})); };
+  // blob(path): an object URL for an image the API makes (img tags cannot send the headers)
+  C.blob = function (path) {
+    return fetch(C.url + path, { headers: C.headers() }).then(function (r) { return r.ok ? r.blob() : null; })
+      .then(function (b) { return b ? URL.createObjectURL(b) : ''; }, function () { return ''; });
+  };
   function wrap(p) {
     return p.then(function (r) {
       return r.text().then(function (t) {
@@ -99,9 +104,10 @@
   C.check = function () {
     return C.get('/api/health').then(function (r) {
       var was = C.online;
-      C.online = !!(r.ok && r.data && r.data.name === 'uniq-core');
+      var authorized = !(r.data && r.data.authorized === false);
+      C.online = !!(r.ok && r.data && r.data.name === 'uniq-core' && authorized);
       C.info = C.online ? r.data : null;
-      C.lastError = C.online ? '' : (r.data && r.data.error) || 'no answer';
+      C.lastError = C.online ? '' : !authorized ? 'wrong or missing token (scan the QR code in Settings again)' : (r.data && r.data.error) || 'no answer';
       if (C.online && !was) { startEvents(); C.get('/api/cluster').then(function (c) { if (c.ok) { C.cluster = c.data; emit('cluster', c.data); } }); }
       if (!C.online && was) { stopEvents(); C.cluster = null; }
       if (was !== C.online) emit('status', C.online);

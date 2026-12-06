@@ -1,0 +1,57 @@
+# Every push to main: run the tests, build everything, and publish it as a
+# release named build-<n>. The tray app (uniq.exe) updates itself from the
+# latest release.
+name: build
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: core/go.mod
+          cache-dependency-path: core/go.sum
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: App tests
+        run: node --test tests/*.test.js
+
+      - name: The page built into uniq.exe is up to date
+        run: |
+          node build-standalone.js
+          git diff --exit-code -- uniq-standalone.html core/internal/webui/index.html || {
+            echo "::error::run 'node build-standalone.js' and commit the result"; exit 1; }
+
+      - name: Go tests
+        working-directory: core
+        run: |
+          go vet ./...
+          GOOS=windows go vet ./...
+          go test ./...
+
+      - name: Build
+        run: BUILD=${{ github.run_number }} ./core/build.sh
+
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NOTES: ${{ github.event.head_commit.message }}
+          TAG: build-${{ github.run_number }}
+        run: gh release create "$TAG" dist/* --title "Uniq $TAG" --notes "${NOTES:-manual build}" --latest

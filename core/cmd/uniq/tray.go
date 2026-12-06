@@ -87,6 +87,8 @@ func (t *trayUI) ready() {
 	on(systray.AddMenuItem("Open data folder", "Memory, chats, tasks, log"), func() { openPath(t.dataDir) })
 	on(systray.AddMenuItem("Restart", "Reload uniq.json"), t.restart)
 	systray.AddSeparator()
+	t.updateMenu()
+	systray.AddSeparator()
 	on(systray.AddMenuItem("Quit Uniq", ""), systray.Quit)
 	on(open, func() { openWindow(t.page) })
 

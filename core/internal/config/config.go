@@ -33,6 +33,10 @@ type Model struct {
 	Profile string `json:"profile"`
 	// Needs are the nodes whose rpc-servers this model is split across.
 	Needs []string `json:"needs"`
+	// SizeGB is the model file; OverheadGB the KV cache and buffers on top.
+	// uniq-core uses them to split the layers and to check the model fits.
+	SizeGB     float64 `json:"sizeGB,omitempty"`
+	OverheadGB float64 `json:"overheadGB,omitempty"`
 }
 
 type Duration struct{ time.Duration }
@@ -68,7 +72,8 @@ type Config struct {
 	CheckEvery Duration `json:"checkEvery"`
 	// UpChecks: how many healthy checks in a row before switching up to the big model.
 	UpChecks int `json:"upChecks"`
-	// SwitchCommand runs on the head node to load a profile. {profile} is replaced.
+	// SwitchCommand runs on the head node to load a profile. {profile} is replaced,
+	// and {args} by the layer split (--rpc ... --split ...) when memory is known.
 	SwitchCommand string `json:"switchCommand"`
 	// SystemPrompt is a file with the base system prompt. Empty = built-in.
 	SystemPrompt string `json:"systemPrompt,omitempty"`
@@ -91,12 +96,12 @@ func Default() *Config {
 		},
 		Head:           "box",
 		LlamaPort:      8080,
-		Big:            Model{Name: "Qwen 27B", Profile: "big", Needs: []string{"pc", "box", "laptop"}},
-		Small:          Model{Name: "small model", Profile: "small", Needs: []string{"box", "laptop"}},
+		Big:            Model{Name: "Qwen 27B", Profile: "big", Needs: []string{"pc", "box", "laptop"}, SizeGB: 16.8, OverheadGB: 2.5},
+		Small:          Model{Name: "small model", Profile: "small", Needs: []string{"box", "laptop"}, SizeGB: 5.0, OverheadGB: 1.5},
 		AutoSwitch:     true,
 		CheckEvery:     Duration{10 * time.Second},
 		UpChecks:       3,
-		SwitchCommand:  "sudo /usr/local/bin/uniq-switch {profile}",
+		SwitchCommand:  "sudo /usr/local/bin/uniq-switch {profile} {args}",
 		CommandTimeout: Duration{10 * time.Minute},
 		Project:        "uniq",
 	}

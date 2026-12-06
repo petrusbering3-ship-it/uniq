@@ -31,13 +31,19 @@ import (
 	"uniq/internal/llm"
 	"uniq/internal/mcp"
 	"uniq/internal/memory"
+	"uniq/internal/phone"
 	"uniq/internal/runner"
 	"uniq/internal/safety"
+	"uniq/internal/stats"
 	"uniq/internal/tasks"
 	"uniq/internal/webui"
 )
 
-var Version = "0.7.0"
+var Version = "0.8.0"
+
+// Build is the CI build number, set with -ldflags "-X uniq/internal/cli.Build=N".
+// The updater compares it with the latest GitHub release.
+var Build = "dev"
 
 // Main runs a uniq-core command. args excludes the program name.
 func Main(args []string) error {
@@ -57,7 +63,7 @@ func Main(args []string) error {
 	case "init":
 		err = initConfig(args)
 	case "version", "-v", "--version":
-		fmt.Println("uniq-core", Version)
+		fmt.Println("uniq-core", Version, "build", Build)
 	case "help", "-h", "--help":
 		usage()
 	default:
@@ -179,8 +185,10 @@ func Start(cfgPath string) (*Core, error) {
 	ex := runner.Shell{Key: cfg.SSHKey}
 	lc := llm.New(cfg.LlamaBase())
 	ctrl := cluster.New(cfg, lc, ex)
-	srv := &api.Server{Cfg: cfg, Mem: mem, Chats: cs, Cluster: ctrl, LLM: lc, Exec: ex, Gates: safety.NewGates(), Version: Version, UI: webui.HTML, Exe: exePath()}
+	srv := &api.Server{Cfg: cfg, Mem: mem, Chats: cs, Cluster: ctrl, LLM: lc, Exec: ex, Gates: safety.NewGates(), Version: Version, Build: Build, UI: webui.HTML, Exe: exePath()}
 	srv.Init()
+	srv.Phone = phone.New(cfg.DataDir)
+	srv.Phone.Handler = srv.PhoneHandler()
 	q, err := tasks.Open(filepath.Join(cfg.DataDir, "tasks.json"), srv.TaskWorker)
 	if err != nil {
 		return nil, err
@@ -196,6 +204,7 @@ func Start(cfgPath string) (*Core, error) {
 		}
 	}
 	ctrl.OnNodeInfo = func(node string, info map[string]any) { recordNodeInfo(mem, cfg.Project, node, info) }
+	ctrl.OnStats = func(m map[string]*stats.Node) { srv.Publish("stats", m) }
 	return c, nil
 }
 
@@ -226,6 +235,7 @@ func (c *Core) Serve(ctx context.Context, ln net.Listener) error {
 	defer cancel()
 	go c.Cluster.Run(ctx)
 	go c.Tasks.Run(ctx)
+	c.Server.Phone.Start(ctx)
 	hs := &http.Server{Handler: c.Server.Handler(), ReadHeaderTimeout: 10 * time.Second}
 	go func() {
 		<-ctx.Done()

@@ -19,6 +19,7 @@ import (
 	"uniq/internal/config"
 	"uniq/internal/llm"
 	"uniq/internal/memory"
+	"uniq/internal/phone"
 	"uniq/internal/runner"
 	"uniq/internal/safety"
 	nodesetup "uniq/internal/setup"
@@ -35,10 +36,13 @@ type Server struct {
 	Exec    runner.Executor
 	Gates   *safety.Gates
 	Version string
+	Build   string // CI build number ("dev" for local builds)
 	// UI is the app page served at "/" (empty = no page).
 	UI []byte
 	// Exe is the running binary, for the MCP command shown in Settings.
 	Exe string
+	// Phone serves the app to a phone on the LAN (nil = not offered).
+	Phone *phone.Manager
 
 	hub *hub
 }
@@ -53,7 +57,14 @@ func (s *Server) Init() {
 // Publish sends an event to every open /api/events stream.
 func (s *Server) Publish(typ string, data any) { s.hub.publish(typ, data) }
 
-func (s *Server) Handler() http.Handler {
+// Handler is the API for this machine (localhost, or anywhere with Cfg.Token).
+func (s *Server) Handler() http.Handler { return s.guard(s.routes(true)) }
+
+// PhoneHandler is what the phone listener on the LAN serves: the same app and
+// API, but every API call needs the phone token, and phone settings stay local.
+func (s *Server) PhoneHandler() http.Handler { return s.phoneGuard(s.routes(false)) }
+
+func (s *Server) routes(local bool) *http.ServeMux {
 	if s.hub == nil {
 		s.Init()
 	}
@@ -86,9 +97,81 @@ func (s *Server) Handler() http.Handler {
 	// tasks
 	m.HandleFunc("/api/tasks", s.tasks)
 	m.HandleFunc("/api/tasks/cancel", s.tasksCancel)
-	m.HandleFunc("/api/setup", s.setupInfo)
 	m.HandleFunc("/", s.page)
-	return s.guard(m)
+	if local {
+		// only from this laptop: the ssh key, the phone token and turning access on
+		m.HandleFunc("/api/setup", s.setupInfo)
+		m.HandleFunc("/api/phone", s.phoneInfo)
+		m.HandleFunc("/api/phone/qr.png", s.phoneQR)
+	}
+	return m
+}
+
+// phoneGuard: the page is public (it holds no data); the API needs the token
+// and the X-Uniq header, and only the page's own origin may call it.
+func (s *Server) phoneGuard(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if s.Phone == nil || s.Phone.Token() == "" {
+			http.Error(w, "phone access is off", http.StatusServiceUnavailable)
+			return
+		}
+		if origin := r.Header.Get("Origin"); origin != "" && origin != "http://"+r.Host {
+			jsonErr(w, http.StatusForbidden, "origin not allowed: "+origin)
+			return
+		}
+		if r.URL.Path == "/api/health" {
+			ok := s.Phone.CheckToken(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))
+			next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), authKey{}, ok)))
+			return
+		}
+		if !strings.HasPrefix(r.URL.Path, "/api/") {
+			next.ServeHTTP(w, r)
+			return
+		}
+		if r.Header.Get("X-Uniq") == "" {
+			jsonErr(w, http.StatusForbidden, "missing X-Uniq header")
+			return
+		}
+		if !s.Phone.CheckToken(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")) {
+			jsonErr(w, http.StatusUnauthorized, "wrong or missing token: scan the QR code in Settings again")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (s *Server) phoneInfo(w http.ResponseWriter, r *http.Request) {
+	if s.Phone == nil {
+		jsonErr(w, 404, "phone access is not available")
+		return
+	}
+	if r.Method == http.MethodPost {
+		var req struct{ On, NewToken bool }
+		readJSON(r, &req)
+		in, err := s.Phone.Set(req.On, req.NewToken)
+		if err != nil {
+			jsonErr(w, 500, err.Error())
+			return
+		}
+		writeJSON(w, 200, in)
+		return
+	}
+	writeJSON(w, 200, s.Phone.Info())
+}
+
+func (s *Server) phoneQR(w http.ResponseWriter, r *http.Request) {
+	if s.Phone == nil {
+		http.NotFound(w, r)
+		return
+	}
+	png, err := s.Phone.QR()
+	if err != nil {
+		jsonErr(w, 409, err.Error())
+		return
+	}
+	w.Header().Set("Content-Type", "image/png")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Write(png)
 }
 
 // ---------------------------------------------------------------- security
@@ -291,8 +374,21 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 
 // ---------------------------------------------------------------- health
 
+// authKey marks whether a health check from the phone carried a valid token.
+type authKey struct{}
+
 func (s *Server) health(w http.ResponseWriter, r *http.Request) {
-	out := map[string]any{"ok": true, "name": "uniq-core", "version": s.Version, "tokenRequired": s.Cfg.Token != ""}
+	authorized := true
+	if v, ok := r.Context().Value(authKey{}).(bool); ok {
+		authorized = v
+	} else if s.Cfg.Token != "" {
+		authorized = strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ") == s.Cfg.Token
+	}
+	out := map[string]any{"ok": true, "name": "uniq-core", "version": s.Version, "build": s.Build, "tokenRequired": s.Cfg.Token != "", "authorized": authorized}
+	if !authorized {
+		writeJSON(w, 200, out) // say it is uniq-core, but nothing about the cluster
+		return
+	}
 	if s.Cluster != nil {
 		st := s.Cluster.Status()
 		out["model"], out["profile"], out["llamaOk"] = st.Model, st.Profile, st.LlamaOK

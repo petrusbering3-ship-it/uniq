@@ -38,7 +38,11 @@ var Seed = []SaveRequest{
 	{Kind: Decision, Subject: "cluster", Key: "auto-switch", Value: "Big model when the PC is in Debian and free; small model on box + laptop when the PC is in Windows",
 		Why: "So the PC can still be used for games and YouTube"},
 	{Kind: Decision, Subject: "cluster", Key: "swap", Value: "3 GB swap file per node as a last resort only"},
-	{Kind: Decision, Subject: "cluster", Key: "kv-cache", Value: "q8_0 KV cache, prompt caching on, draft model for speculative decoding later"},
+	{Kind: Decision, Subject: "cluster", Key: "kv-cache", Value: "q8_0 KV cache, prompt caching on"},
+	{Kind: Decision, Subject: "cluster", Key: "layer-split", Value: "uniq-core reads each node's RAM/VRAM over ssh, fills the pc GPU first, spreads the rest over RAM and passes --rpc/--tensor-split via uniq-switch; the box's own rpc-server (127.0.0.1:50052) is in the pool. The big model is held back if it cannot fit",
+		Why: "The smallest node must not run out first; a 27B model barely fits this cluster"},
+	{Kind: Decision, Subject: "cluster", Key: "speculative-decoding", Value: "big and small run --spec-default (n-gram drafting, no extra model). A 'fast' profile (IQ3_S-mtp, 12.1 GB, --spec-type draft-mtp) exists; the repo has no Q4_K file with an MTP head",
+		Why: "A separate small draft model (Qwen3 0.6B) likely has a different vocabulary than Qwen3.8"},
 	{Kind: Decision, Subject: "cluster", Key: "ram-upgrade", Value: "On hold: measure first. Candidate: Innovation IT 16 GB DDR4-3200 CL16, about 984 kr at Proshop; budget 800 DKK"},
 	// uniq
 	{Kind: Decision, Subject: "uniq", Key: "backend-language", Value: "Go", Why: "Single binary for Debian and Windows, fast builds, stdlib covers HTTP/concurrency; llama.cpp does the heavy compute so Rust's speed would not show"},
@@ -47,6 +51,8 @@ var Seed = []SaveRequest{
 	{Kind: Decision, Subject: "uniq", Key: "safety", Value: "Ask / Auto / Bypass modes. Never-run list always blocks. / and System32 need two yeses in two separate menus, in every mode"},
 	{Kind: Decision, Subject: "uniq", Key: "windows-app", Value: "uniq.exe: tray app with uniq-core inside, opens the UI in an Edge app window, installs itself to %LOCALAPPDATA%\\Programs\\Uniq, ssh key ~/.ssh/uniq_ed25519, MCP uniq-memory",
 		Why: "One double-click on the management laptop instead of a terminal and an HTML file"},
+	{Kind: Decision, Subject: "uniq", Key: "phone", Value: "Phone access: Settings > Phone turns on a second listener on :7778, every API call needs a random token, delivered by QR code (address#token=...). Setup and phone settings are never reachable from the phone"},
+	{Kind: Decision, Subject: "uniq", Key: "updates", Value: "GitHub Actions builds every push to main into release build-<n>; uniq.exe checks every 6 h, verifies SHA-256 from checksums.txt and swaps itself in when idle"},
 	{Kind: Decision, Subject: "uniq", Key: "pentest", Value: "Pentest mode only acts on targets the user is authorized to test (per-session scope)"},
 	// preferences
 	{Kind: Preference, Subject: "user", Key: "language", Value: "Answer in the language the user writes in (English or Danish)"},

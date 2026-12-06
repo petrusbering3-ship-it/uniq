@@ -41,6 +41,10 @@ After that Uniq lives in the tray and runs uniq-core inside it:
 - The menu has the model (Automatic / big / small), Wake for each node with a MAC, Start with Windows, Edit settings (`%APPDATA%\uniq\uniq.json`), Open data folder and Restart.
 - Settings → **Setup** in the app shows your public key and the one command to run on each node.
 
+It keeps itself up to date: every push to `main` is built by GitHub Actions into a release, and `uniq.exe` installs new builds when it is idle (tray → Update automatically, or Check for updates).
+
+**Phone:** Settings → Phone → on, then scan the QR code with the phone (same Wi-Fi). The link carries a private token; New link logs old phones out. Setup and the phone settings only work on the laptop.
+
 `uniq.exe` also takes every uniq-core command (`uniq.exe mem context`, `uniq.exe mcp`). Use `--portable` to run it without installing.
 
 ## uniq-core
@@ -63,6 +67,7 @@ What uniq-core does:
   - Pentest commands only run against the session's authorized scope.
 - **Agent loop:** the model asks for a command in a ` ```run <machine> ` block. Uniq runs it (or asks you first) and hands the output back. It runs at most 8 steps in a row before it waits for you.
 - **Cluster controller:** checks every node's rpc-server ports, loads the right model profile, and can wake the pc with Wake-on-LAN.
+- **Live stats and layer split:** reads RAM, GPU memory, load and temperature from each node over ssh (shown on the machine cards). From that it splits the model: the pc's GPU first, the rest over RAM in proportion, passed to llama-server as `--rpc`/`--tensor-split`. If the big model cannot fit, it stays on the small one and says why.
 - **Tasks:** queue a prompt or a safe command and get a notification when it is done.
 - **Security:**
   - It only answers on localhost, unless you set a token.
@@ -122,7 +127,7 @@ It sets up:
 
 - llama.cpp with RPC, plus CUDA on the pc
 - the rpc-server services (the pc runs two: one for the GPU, one for its RAM)
-- on the box, the `big` and `small` profiles and `uniq-switch`
+- on the box, the `big`, `small` and `fast` profiles and `uniq-switch`. Both main profiles use n-gram speculative decoding (`--spec-default`). `fast` is a 12 GB quant of the same model with its own draft head (MTP), often 1.5–2× faster with slightly lower quality: set `"big": {"profile": "fast", "sizeGB": 12.1}` in uniq.json to use it
 - a 3 GB last-resort swap file
 - Wake-on-LAN
 - a firewall rule so the rpc and llama ports only answer the LAN
