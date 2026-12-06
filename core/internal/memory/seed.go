@@ -59,6 +59,7 @@ var Seed = []SaveRequest{
 		Why: "One double-click on the management laptop instead of a terminal and an HTML file"},
 	{Kind: Decision, Subject: "uniq", Key: "phone", Value: "Phone access: Settings > Phone turns on a second listener on :7778, every API call needs a random token, delivered by QR code (address#token=...). Setup and phone settings are never reachable from the phone"},
 	{Kind: Decision, Subject: "uniq", Key: "updates", Value: "GitHub Actions builds every push to main into release build-<n>; uniq.exe checks every 6 h, verifies SHA-256 from checksums.txt and swaps itself in when idle"},
+	{Kind: Decision, Subject: "uniq", Key: "check-button", Value: "Settings → Check tests every node (pc.local found, ssh as uniq, rpc ports, uniq-switch sudo, llama-server) plus the laptop (ssh key, Claude Code MCP, Pi relay) and gives a fix per problem; use it first when something is wrong"},
 	{Kind: Decision, Subject: "uniq", Key: "pentest", Value: "Pentest mode only acts on targets the user is authorized to test (per-session scope)"},
 	// preferences
 	{Kind: Preference, Subject: "user", Key: "language", Value: "Answer in the language the user writes in (English or Danish)"},
