@@ -28,6 +28,9 @@ var Seed = []SaveRequest{
 	// network
 	{Kind: Fact, Subject: "network", Key: "wiring", Value: "Every node has one Ethernet port; all wired to the router (maybe via a relay router)"},
 	{Kind: Todo, Subject: "network", Key: "router-ports", Value: "Number of free Ethernet ports on the router is unknown"},
+	{Kind: Decision, Subject: "network", Key: "addressing", Value: "Nodes are reached by mDNS name (pc.local, box.local, laptop.local), set by setup-node.sh; no IPs in uniq.json",
+		Why: "Nothing to look up or type in"},
+	{Kind: Decision, Subject: "network", Key: "wake-on-lan", Value: "Skipped: no MAC addresses in uniq.json, no Wake button", Why: "The user chose to skip it"},
 	// cluster + model
 	{Kind: Decision, Subject: "cluster", Key: "engine", Value: "llama.cpp RPC: llama-server on the box, rpc-server on every node, layers split across them"},
 	{Kind: Decision, Subject: "cluster", Key: "big-model", Value: "huihui-ai/Huihui-Qwen3.8-27B-abliterated-GGUF, file ...-Q4_K.gguf (16.8 GB; the repo has no file named Q4_K_M), English"},

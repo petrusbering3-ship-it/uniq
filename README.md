@@ -48,7 +48,7 @@ After that Uniq lives in the tray and runs uniq-core inside it:
 One binary with no runtime to install. Build it for every platform with `./core/build.sh` (output goes to `dist/`).
 
 ```bash
-uniq-core init            # writes uniq.json: fill in IPs, MACs, ssh users
+uniq-core init            # writes uniq.json: nodes are found as pc.local, box.local, laptop.local
 uniq-core serve           # API on 127.0.0.1:7777, cluster controller, task queue
 ```
 
@@ -115,7 +115,7 @@ Run this on each Debian machine. It is safe to run again.
 ```bash
 sudo ./nodes/setup-node.sh --name pc --gpu --dual-boot --mgmt-key "ssh-ed25519 AAAA..."
 sudo ./nodes/setup-node.sh --name laptop --mgmt-key "ssh-ed25519 AAAA..."
-sudo ./nodes/setup-node.sh --name box --head --peers "pc=192.168.1.10,laptop=192.168.1.12" --mgmt-key "ssh-ed25519 AAAA..."
+sudo ./nodes/setup-node.sh --name box --head --peers "pc=pc.local,laptop=laptop.local" --mgmt-key "ssh-ed25519 AAAA..."
 ```
 
 It sets up:

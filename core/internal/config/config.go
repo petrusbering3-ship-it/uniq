@@ -14,11 +14,11 @@ import (
 
 type Node struct {
 	Name string `json:"name"`
-	// Host is the node's IP or hostname on the LAN.
+	// Host is the node's name on the LAN (pc.local) or its IP.
 	Host string `json:"host"`
-	// MAC enables Wake-on-LAN from the management laptop.
+	// MAC enables Wake-on-LAN from the management laptop. Optional.
 	MAC string `json:"mac,omitempty"`
-	// SSH target for running commands, e.g. "uniq@192.168.1.11". Empty = no remote commands.
+	// SSH target for running commands, e.g. "uniq@box.local". Empty = no remote commands.
 	SSH string `json:"ssh,omitempty"`
 	// RPCPorts are the llama.cpp rpc-server ports on this node.
 	// The pc runs two: one for the GPU (CUDA) and one for its system RAM.
@@ -84,9 +84,10 @@ func Default() *Config {
 	return &Config{
 		Listen: "127.0.0.1:7777",
 		Nodes: []Node{
-			{Name: "pc", Host: "192.168.1.10", SSH: "uniq@192.168.1.10", RPCPorts: []int{50052, 50053}, DualBoot: true},
-			{Name: "box", Host: "192.168.1.11", SSH: "uniq@192.168.1.11", RPCPorts: []int{50052}},
-			{Name: "laptop", Host: "192.168.1.12", SSH: "uniq@192.168.1.12", RPCPorts: []int{50052}},
+			// setup-node.sh names each node and turns on mDNS, so these names work without IPs
+			{Name: "pc", Host: "pc.local", SSH: "uniq@pc.local", RPCPorts: []int{50052, 50053}, DualBoot: true},
+			{Name: "box", Host: "box.local", SSH: "uniq@box.local", RPCPorts: []int{50052}},
+			{Name: "laptop", Host: "laptop.local", SSH: "uniq@laptop.local", RPCPorts: []int{50052}},
 		},
 		Head:           "box",
 		LlamaPort:      8080,

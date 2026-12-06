@@ -3173,7 +3173,7 @@ window.UNIQ_HANDS = {"cols": 240, "rows": 80, "rowsData": ["00000000000000000000
         el('span', { class: 'badge' + (d.publicKey ? ' on' : ''), text: d.publicKey ? 'ed25519' : 'missing' })));
       if (d.publicKey) g.appendChild(copyLine(d.publicKey));
       if ((d.nodes || []).length) {
-        g.appendChild(el('p', { class: 'hint', text: 'On each node, as root on a fresh Debian minimal (IPs come from uniq.json, tray → Edit settings):' }));
+        g.appendChild(el('p', { class: 'hint', text: 'On each node, as root on a fresh Debian minimal (each node gets its name, e.g. pc.local; no IPs needed):' }));
         d.nodes.forEach(function (n) { g.appendChild(copyLine(n.command, n.name)); });
       }
     });

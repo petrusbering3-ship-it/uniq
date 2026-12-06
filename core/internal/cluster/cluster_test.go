@@ -107,7 +107,7 @@ func TestAutoSwitchFollowsThePC(t *testing.T) {
 	if c.Status().Profile != "small" {
 		t.Fatal("pc gone twice: should be small")
 	}
-	if got := ex.switches(); len(got) != 3 || !strings.Contains(got[0], "uniq@192.168.1.11: sudo /usr/local/bin/uniq-switch small") {
+	if got := ex.switches(); len(got) != 3 || !strings.Contains(got[0], "uniq@box.local: sudo /usr/local/bin/uniq-switch small") {
 		t.Fatalf("switch commands: %v", got)
 	}
 	if !infos["box"] || !infos["pc"] {

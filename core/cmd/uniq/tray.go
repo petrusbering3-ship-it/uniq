@@ -55,22 +55,16 @@ func (t *trayUI) ready() {
 	on(big, func() { t.setModel(cfg.Big.Profile) })
 	on(small, func() { t.setModel(cfg.Small.Profile) })
 
-	wakeable := 0
 	for _, n := range cfg.Nodes {
 		if n.MAC == "" {
-			continue
+			continue // Wake-on-LAN is optional: no MAC, no menu item
 		}
-		wakeable++
 		name := n.Name
 		on(systray.AddMenuItem("Wake "+name, "Send a Wake-on-LAN packet"), func() {
 			if err := t.core.Cluster.Wake(name); err != nil {
 				log.Printf("wake %s: %v", name, err)
 			}
 		})
-	}
-	if wakeable == 0 {
-		w := systray.AddMenuItem("Wake: add MAC addresses in uniq.json", "")
-		w.Disable()
 	}
 	systray.AddSeparator()
 

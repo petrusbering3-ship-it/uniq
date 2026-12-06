@@ -20,7 +20,7 @@ type Line struct {
 }
 
 type Executor interface {
-	// Run runs command on target ("local" or an ssh target like uniq@192.168.1.11).
+	// Run runs command on target ("local" or an ssh target like uniq@box.local).
 	Run(ctx context.Context, target, command string, onLine func(Line)) (exitCode int, err error)
 }
 

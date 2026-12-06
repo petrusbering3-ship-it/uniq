@@ -91,7 +91,7 @@ if [ "$GPU" = 1 ]; then
   done
 fi
 apt-get update -qq
-PKGS="build-essential cmake git curl ca-certificates pkg-config libssl-dev ethtool nftables openssh-server sudo pciutils"
+PKGS="build-essential cmake git curl ca-certificates pkg-config libssl-dev ethtool nftables openssh-server sudo pciutils avahi-daemon libnss-mdns"
 [ "$GPU" = 1 ] && PKGS="$PKGS linux-headers-$(uname -r) nvidia-driver nvidia-cuda-toolkit nvidia-smi"
 [ "$DUAL" = 1 ] && PKGS="$PKGS os-prober"
 # shellcheck disable=SC2086
@@ -102,6 +102,17 @@ if [ "$GPU" = 1 ] && ! nvidia-smi >/dev/null 2>&1; then
   note "NVIDIA driver installed but not loaded yet: reboot, then run this script again"
   note "(with Secure Boot on, the driver must be signed: easiest is Secure Boot off)"
 fi
+
+# ---------------------------------------------------------------- name on the LAN
+# Every node answers as <name>.local (mDNS), so uniq.json needs no IP addresses.
+step "hostname $NAME.local"
+if [ "$(hostname)" != "$NAME" ]; then
+  hostnamectl set-hostname "$NAME" 2>/dev/null || { echo "$NAME" > /etc/hostname; hostname "$NAME"; }
+  sed -i -E "s/^(127\.0\.1\.1[[:space:]]+).*/\1$NAME/" /etc/hosts
+  grep -q "^127\.0\.1\.1" /etc/hosts || echo "127.0.1.1 $NAME" >> /etc/hosts
+fi
+systemctl enable --now avahi-daemon >/dev/null 2>&1 || true
+ok "reachable as $NAME.local"
 
 # ---------------------------------------------------------------- uniq user
 step "user uniq"

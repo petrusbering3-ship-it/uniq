@@ -174,7 +174,7 @@ func TestRunGates(t *testing.T) {
 		t.Fatal("ask mode without approval must be refused")
 	}
 	r, b = call(t, ts, "POST", "/api/run", map[string]any{"command": "ls", "machine": "box", "mode": "ask", "approved": true}, nil)
-	if r.StatusCode != 200 || !strings.Contains(b, `"type":"exit"`) || ex.ran[len(ex.ran)-1] != "uniq@192.168.1.11 $ ls" {
+	if r.StatusCode != 200 || !strings.Contains(b, `"type":"exit"`) || ex.ran[len(ex.ran)-1] != "uniq@box.local $ ls" {
 		t.Fatal("approved command should run on the box", b, ex.ran)
 	}
 	// auto runs read-only without asking

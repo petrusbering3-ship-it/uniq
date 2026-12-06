@@ -191,7 +191,7 @@ func TestNodeCommands(t *testing.T) {
 	if !strings.Contains(got["pc"], "--name pc --gpu --dual-boot --mgmt-key") || strings.Contains(got["pc"], "--head") {
 		t.Fatalf("pc: %s", got["pc"])
 	}
-	if !strings.Contains(got["box"], `--head --peers "pc=192.168.1.10,laptop=192.168.1.12"`) {
+	if !strings.Contains(got["box"], `--head --peers "pc=pc.local,laptop=laptop.local"`) {
 		t.Fatalf("box: %s", got["box"])
 	}
 	if !strings.HasPrefix(got["laptop"], "wget -qO setup-node.sh "+ScriptURL+" && bash setup-node.sh --name laptop --mgmt-key") {
