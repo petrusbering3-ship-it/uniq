@@ -361,15 +361,15 @@ func (c *Controller) decide() (string, string) {
 		// the nodes are there but their memory is not enough: stay small
 		why = "big model " + p.Note
 	} else {
-		if allUp(big.Needs, c.cfg.UpChecks) {
+		if allUp(c.cfg.Required(big.Needs), c.cfg.UpChecks) {
 			return big.Profile, ""
 		}
 		// Hysteresis: one missed check does not drop the big model.
-		if c.st.Profile == big.Profile && !anyGone(big.Needs) {
+		if c.st.Profile == big.Profile && !anyGone(c.cfg.Required(big.Needs)) {
 			return big.Profile, ""
 		}
 	}
-	if allUp(small.Needs, 1) {
+	if allUp(c.cfg.Required(small.Needs), 1) {
 		return small.Profile, why
 	}
 	return "", why
@@ -390,10 +390,68 @@ func (c *Controller) switchArgs(profile string) string {
 	c.mu.Lock()
 	p := c.planFor(profile)
 	c.mu.Unlock()
-	if p == nil || !p.Known || len(p.Slots) == 0 || p.NeedGB <= 0 {
+	if p == nil || len(p.Slots) == 0 || p.NeedGB <= 0 {
 		return ""
 	}
+	if c.onlyHead(p) {
+		return "--rpc none"
+	}
+	if !p.Known {
+		// Memory is not known yet, so no layer split. But an optional node that is not
+		// up must still stay out: the box's default worker list would dial it and fail.
+		return c.withoutAbsentOptional(profile, p)
+	}
 	return "--rpc " + p.RPCList() + " --split " + p.Split()
+}
+
+// onlyHead: every slot of the plan is on the head node, so the head runs the model
+// itself. Going through its own RPC worker over loopback only costs speed and RAM.
+func (c *Controller) onlyHead(p *Plan) bool {
+	if len(p.Slots) == 0 {
+		return false
+	}
+	for _, s := range p.Slots {
+		if s.Node != c.cfg.Head {
+			return false
+		}
+	}
+	return true
+}
+
+// withoutAbsentOptional is "--rpc <every worker of the nodes in use>" when an optional
+// node of the model is not in the plan, else "" (the node's own default list is right).
+func (c *Controller) withoutAbsentOptional(profile string, p *Plan) string {
+	m := c.cfg.Model(profile)
+	if m == nil {
+		return ""
+	}
+	inPlan := map[string]bool{}
+	for _, s := range p.Slots {
+		inPlan[s.Node] = true
+	}
+	var eps []string
+	skipped := false
+	for _, name := range m.Needs {
+		n := c.cfg.Node(name)
+		if n == nil {
+			continue
+		}
+		if c.cfg.IsOptional(name) && !inPlan[name] {
+			skipped = true
+			continue
+		}
+		host := n.Host
+		if name == c.cfg.Head {
+			host = "127.0.0.1"
+		}
+		for _, port := range n.RPCPorts {
+			eps = append(eps, ep(host, port))
+		}
+	}
+	if !skipped || len(eps) == 0 {
+		return ""
+	}
+	return "--rpc " + strings.Join(eps, ",")
 }
 
 // collectStats asks each reachable node for its memory, GPU and load, in parallel.

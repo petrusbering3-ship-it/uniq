@@ -24,6 +24,7 @@ import (
 	"uniq/internal/config"
 	"uniq/internal/llm"
 	"uniq/internal/memory"
+	"uniq/internal/nodeinstall"
 	"uniq/internal/phone"
 	"uniq/internal/push"
 	"uniq/internal/runner"
@@ -55,8 +56,12 @@ type Server struct {
 	// Push sends phone notifications (nil = off).
 	Push *push.Manager
 
+	// Dialer is how "install it for me" reaches a node (nil = real ssh); tests replace it.
+	Dialer nodeinstall.Dialer
+
 	hub     *hub
 	answers answers
+	inst    installState
 }
 
 func (s *Server) Init() {
@@ -116,6 +121,7 @@ func (s *Server) routes(local bool) *http.ServeMux {
 	if local {
 		// only from this laptop: the ssh key, the phone token and turning access on
 		m.HandleFunc("/api/setup", s.setupInfo)
+		m.HandleFunc("/api/setup/node", s.setupNode)
 		m.HandleFunc("/api/check", s.checkAll)
 		m.HandleFunc("/api/phone", s.phoneInfo)
 		m.HandleFunc("/api/phone/qr.png", s.phoneQR)
@@ -341,6 +347,9 @@ func (s *Server) checkAll(w http.ResponseWriter, r *http.Request) {
 	if s.Phone != nil {
 		in := s.Phone.Info()
 		d.Remote, d.LastBackup = in.Remote, in.LastBackup
+	}
+	if s.Cfg.Role == "pi" && s.Cfg.BackupDir != "" {
+		d.LastBackup = backup.Newest(s.Cfg.BackupDir)
 	}
 	if s.Cluster != nil {
 		for _, m := range s.Cluster.Status().Models {
@@ -981,7 +990,8 @@ func (s *Server) tasksCancel(w http.ResponseWriter, r *http.Request) {
 func (s *Server) TaskWorker(ctx context.Context, t tasks.Task, add func(string)) error {
 	switch t.Kind {
 	case "prompt":
-		ctxText, _ := memory.Context(s.Mem, 120)
+		memN, _ := s.memoryLimit()
+		ctxText, _ := memory.Context(s.Mem, memN)
 		msgs := []llm.Message{{Role: "system", Content: systemPrompt(s.Cfg.SystemPrompt, "chat", "", ctxText, "")}, {Role: "user", Content: t.Prompt}}
 		if s.Cluster != nil {
 			done := s.Cluster.Busy()

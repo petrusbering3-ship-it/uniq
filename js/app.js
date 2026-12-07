@@ -969,11 +969,24 @@
           el('span', { class: 'kind-glyph', text: c.kind === 'agent' ? '>' : c.kind === 'pentest' ? '#' : '~' }),
           el('div', { class: 't' }, [el('b', { html: hl(c.title, q) }), el('small', { html: hl(snippet, q) })]),
           c.kind !== 'chat' ? el('span', { class: 'tag ' + c.kind, text: c.kind }) : null,
-          el('span', { class: 'when', text: ago(c.updated) })
+          el('span', { class: 'when', text: ago(c.updated) }),
+          el('button', { class: 'icon-btn row-del', type: 'button', title: 'Delete this chat', 'aria-label': 'Delete ' + c.title,
+            html: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/></svg>',
+            onclick: function (e) { e.preventDefault(); e.stopPropagation(); deleteChat(c, draw); } })
         ]));
       });
     }
     draw();
+  }
+  function deleteChat(c, after) {
+    dialog({ danger: true, title: 'Delete "' + c.title + '"?', body: 'This chat is removed for good, here and on uniq-core.',
+      buttons: [{ label: 'Cancel' }, { label: 'Delete', kind: 'danger', onClick: function () {
+        state.chats = state.chats.filter(function (x) { return x.id !== c.id; });
+        S.save(); renderRecent();
+        if (Core.online) Core.post('/api/chats/delete', { id: c.id });
+        if (after) after();
+        toast('Chat deleted');
+      } }] });
   }
   var listFilter = 'all';
   function hl(text, q) { text = esc(text || ''); if (!q) return text; var i = text.toLowerCase().indexOf(q); if (i === -1) return text; return text.slice(0, i) + '<mark>' + text.slice(i, i + q.length) + '</mark>' + text.slice(i + q.length); }
@@ -1360,9 +1373,72 @@
       if ((d.nodes || []).length) {
         g.appendChild(el('p', { class: 'hint', text: 'On each node, as root on a fresh Debian minimal (each node gets its name, e.g. pc.local; no IPs needed):' }));
         d.nodes.forEach(function (n) { g.appendChild(copyLine(n.command, n.name)); });
+        if (d.publicKey) g.appendChild(installForm(d.nodes));
       }
     });
     return g;
+  }
+
+  // "Install it for me": uniq-core logs in with a one-time password and runs the node's command.
+  // The password goes to uniq-core once and is never saved (not here, not there).
+  function installForm(nodes) {
+    var box = el('div', { class: 'install-form' });
+    box.appendChild(el('p', { class: 'hint', text: 'Or let Uniq do it: after Debian is installed (SSH server on), give the machine and the login you made. The password is used once and never saved.' }));
+    // no default: the form resets on a refresh, and a wrong node changes the machine's name and software
+    var sel = el('select', {}, [el('option', { value: '', text: 'which machine is this?' })].concat(nodes.map(function (n) { return el('option', { value: n.name, text: n.name }); })));
+    var host = el('input', { type: 'text', placeholder: 'address, e.g. 192.168.1.40', autocomplete: 'off' });
+    var user = el('input', { type: 'text', placeholder: 'user from the Debian install', autocomplete: 'off' });
+    var pw = el('input', { type: 'password', placeholder: 'that user’s password', autocomplete: 'off' });
+    var how = el('select', {}, [el('option', { value: 'sudo', text: 'become root with sudo' }), el('option', { value: 'su', text: 'become root with su (root password)' }), el('option', { value: 'none', text: 'user is root' })]);
+    var rootPw = el('input', { type: 'password', placeholder: 'root password', autocomplete: 'off' });
+    rootPw.hidden = true;
+    how.onchange = function () { rootPw.hidden = how.value !== 'su'; };
+    var go = el('button', { class: 'btn primary', text: 'Install it for me' });
+    var log = el('pre', { class: 'install-log' });
+    log.hidden = true;
+    // The install runs on uniq-core in the background, so a refresh does not stop it:
+    // the page asks for the log, and picks it up again when it is opened.
+    var polling = false;
+    function show(d) {
+      log.hidden = false;
+      if (d.lines && d.lines.length) { log.textContent += d.lines.join('\n') + '\n'; log.scrollTop = log.scrollHeight; }
+    }
+    function poll(from, announce) {
+      if (polling && from === 0 && !announce) return;
+      polling = true;
+      Core.get('/api/setup/node?from=' + from).then(function (r) {
+        if (!r.ok || !r.data) { setTimeout(function () { poll(from, announce); }, 4000); return; } // uniq-core restarting, or Wi-Fi
+        var d = r.data;
+        if (!d.node) { polling = false; return; }
+        if (from === 0) log.textContent = 'Install of ' + d.node + ' (' + d.host + ')\n';
+        show(d);
+        if (d.running) {
+          go.disabled = true; go.textContent = 'Installing ' + d.node + '… (can take 20–40 min; safe to refresh)';
+          setTimeout(function () { poll(d.next, true); }, 2000);
+          return;
+        }
+        polling = false;
+        go.disabled = false; go.textContent = 'Install it for me';
+        var ok = d.code === 0 && !d.error;
+        log.textContent += d.error ? d.error + '\n' : ok ? 'Done in ' + Math.round(d.seconds) + ' s\n' : 'Stopped with exit ' + d.code + '\n';
+        if (announce) toast(ok ? d.node + ' is set up' : 'Setup of ' + d.node + ' failed', { bad: !ok });
+      });
+    }
+    go.onclick = function () {
+      if (!sel.value || !host.value.trim() || !user.value.trim() || !pw.value) { toast('Pick the machine and fill in the address, user and password', { bad: true }); return; }
+      if (!confirm('Install "' + sel.value + '" on ' + host.value.trim() + '?\nThis changes the machine\'s name and software.')) return;
+      go.disabled = true;
+      var body = { node: sel.value, host: host.value.trim(), user: user.value.trim(), password: pw.value, elevate: how.value, rootPassword: rootPw.value };
+      Core.post('/api/setup/node', body).then(function (r) {
+        pw.value = ''; rootPw.value = '';
+        if (!r.ok) { go.disabled = false; log.hidden = false; log.textContent = (r.data && r.data.error) || 'Could not start (' + r.status + ')'; return; }
+        polling = false; poll(0, true);
+      });
+    };
+    poll(0, false); // reattach after a refresh
+    box.appendChild(el('div', { class: 'core-form' }, [sel, host, user, pw, how, rootPw, go]));
+    box.appendChild(log);
+    return box;
   }
   // ---- settings: phone (the same app over the home Wi-Fi, token in a QR code) ----
   // ---- settings: notifications (Web Push: a ping when an answer or task is done) ----

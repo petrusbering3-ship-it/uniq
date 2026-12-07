@@ -31,6 +31,17 @@ Authorized scope for this session: {scope}. Only target addresses inside it; Uni
 Work methodically: enumerate first, then explain what you found and what it means, and propose the next step. Keep scans as gentle as the goal allows.
 Run commands with the same "run" blocks as agent mode (` + "```run laptop" + ` ... ` + "```" + `).`
 
+// memoryLimit is how many shared-memory entries go into every prompt. The small model
+// runs on the box's CPU alone, which reads only ~12 tokens a second: 120 entries would
+// cost minutes before the first word, so it gets a short list. Related notes are still
+// searched per message.
+func (s *Server) memoryLimit() (entries, related int) {
+	if s.Cluster != nil && s.Cluster.Status().Profile == "small" {
+		return 12, 3
+	}
+	return 120, 6
+}
+
 func systemPrompt(path, kind, scope, memoryCtx, related string) string {
 	base := basePrompt
 	if path != "" {

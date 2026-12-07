@@ -75,6 +75,9 @@ func MakePlan(cfg *config.Config, m config.Model, mem map[string]*stats.Node) Pl
 			reserve = reserveHeadGB
 		}
 		st := mem[name]
+		if st == nil && cfg.IsOptional(name) {
+			continue // not up (or not installed): the model is split over the others
+		}
 		if st == nil {
 			p.Known = false
 		}

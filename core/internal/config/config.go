@@ -88,6 +88,16 @@ type Config struct {
 	SSHKey string `json:"sshKey,omitempty"`
 	// Project name used when uniq-core itself writes to memory.
 	Project string `json:"project"`
+	// Role is "pi" when uniq-core runs on the always-on Pi (set by `pi install`),
+	// empty on the management laptop. It only changes wording and which checks apply.
+	Role string `json:"role,omitempty"`
+	// Optional nodes are never waited for: a model starts without them, and they
+	// join its split when they are up (e.g. the AI laptop, so the cluster runs before
+	// it is installed or while it is off). Default: laptop.
+	Optional []string `json:"optional"`
+	// BackupDir: when set, uniq-core keeps its own nightly zip of the data folder
+	// there (the last 14). The Pi sets it, since its data has no other copy.
+	BackupDir string `json:"backupDir,omitempty"`
 }
 
 func Default() *Config {
@@ -100,6 +110,7 @@ func Default() *Config {
 			{Name: "laptop", Host: "laptop.local", SSH: "uniq@laptop.local", RPCPorts: []int{50052}},
 		},
 		Head:      "box",
+		Optional:  []string{"laptop"},
 		LlamaPort: 8080,
 		Big:       Model{Name: "Qwen 27B", Profile: "big", Needs: []string{"pc", "box", "laptop"}, SizeGB: 16.8, OverheadGB: 2.5},
 		Small:     Model{Name: "Qwen 8B (small)", Profile: "small", Needs: []string{"box", "laptop"}, SizeGB: 5.0, OverheadGB: 1.5},
@@ -165,6 +176,27 @@ func Load(path string) (*Config, error) {
 		c.DataDir = DefaultDataDir()
 	}
 	return c, c.Validate()
+}
+
+// IsOptional: the cluster runs without this node (see Optional).
+func (c *Config) IsOptional(name string) bool {
+	for _, o := range c.Optional {
+		if o == name && name != c.Head {
+			return true
+		}
+	}
+	return false
+}
+
+// Required are the nodes of needs that a model cannot start without.
+func (c *Config) Required(needs []string) []string {
+	var out []string
+	for _, n := range needs {
+		if !c.IsOptional(n) {
+			out = append(out, n)
+		}
+	}
+	return out
 }
 
 func (c *Config) Validate() error {

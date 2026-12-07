@@ -35,6 +35,7 @@ import (
 	"uniq/internal/mcp"
 	"uniq/internal/memory"
 	"uniq/internal/phone"
+	"uniq/internal/piinstall"
 	"uniq/internal/push"
 	"uniq/internal/relay"
 	"uniq/internal/runner"
@@ -69,6 +70,8 @@ func Main(args []string) error {
 		err = initConfig(args)
 	case "relay":
 		err = runRelay(args)
+	case "pi":
+		err = runPi(args)
 	case "restore":
 		err = restore(args)
 	case "version", "-v", "--version":
@@ -85,7 +88,7 @@ func Main(args []string) error {
 // IsCommand reports whether name is a uniq-core subcommand.
 func IsCommand(name string) bool {
 	switch name {
-	case "serve", "mcp", "mem", "memory", "init", "relay", "restore", "version", "-v", "--version", "help", "-h", "--help":
+	case "serve", "mcp", "mem", "memory", "init", "relay", "pi", "restore", "version", "-v", "--version", "help", "-h", "--help":
 		return true
 	}
 	return false
@@ -106,6 +109,7 @@ func usage() {
   init   [-config uniq.json]        write an example config
   relay install -to <laptop-ip>     on the Pi: phone access from anywhere via Tailscale
   relay -to <laptop-ip>             run the relay in the foreground
+  pi install                        on the Pi: run Uniq there (open it from any device on the tailnet)
   restore <backup.zip>              put a backup from the Pi back (quit Uniq first)
   version
 
@@ -257,6 +261,9 @@ func (c *Core) Serve(ctx context.Context, ln net.Listener) error {
 	go c.Cluster.Run(ctx)
 	go c.Tasks.Run(ctx)
 	c.Server.Phone.Start(ctx)
+	if c.Cfg.BackupDir != "" {
+		go backup.LocalLoop(ctx, c.Cfg.DataDir, c.Cfg.BackupDir)
+	}
 	hs := &http.Server{Handler: c.Server.Handler(), ReadHeaderTimeout: 10 * time.Second}
 	go func() {
 		<-ctx.Done()
@@ -478,6 +485,28 @@ func runRelay(args []string) error {
 	if *backupToken != "" {
 		fmt.Println("Nightly backups of Uniq's data go to /var/lib/private/uniq-relay (the last 14).")
 	}
+	return nil
+}
+
+// runPi: `uniq-core pi install` runs uniq-core itself on the always-on Pi.
+func runPi(args []string) error {
+	if len(args) == 0 || args[0] != "install" {
+		return errors.New("usage: sudo uniq-core pi install [-https 8443]")
+	}
+	fs := flag.NewFlagSet("pi install", flag.ExitOnError)
+	httpsPort := fs.Int("https", piinstall.DefaultHTTPS, "https port Tailscale Serve uses")
+	fs.Parse(args[1:])
+	addr, err := piinstall.Install(exePath(), *httpsPort, os.Stdout)
+	if err != nil {
+		return err
+	}
+	fmt.Println()
+	fmt.Println("Uniq is running on this Pi. Open this on any device on your tailnet:")
+	fmt.Println()
+	fmt.Println("  " + addr)
+	fmt.Println()
+	fmt.Println("The part after # is your access token: keep the link private. Settings > Setup has the")
+	fmt.Println("node commands and the \"Install it for me\" form.")
 	return nil
 }
 

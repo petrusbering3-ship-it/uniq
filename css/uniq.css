@@ -327,6 +327,9 @@ a.chip:hover, button.chip:hover { color: var(--text); border-color: #666; cursor
 .row { display: flex; align-items: center; gap: 12px; padding: 11px 12px; border: 1px solid transparent; border-radius: var(--r-control); text-decoration: none; transition: background .12s, border-color .12s; }
 .row:hover { background: rgba(255, 255, 255, .05); border-color: #262626; }
 .row .t { flex: 1; min-width: 0; }
+.row .row-del { opacity: .45; flex: none; }
+.row:hover .row-del, .row .row-del:focus-visible { opacity: 1; }
+.row .row-del:hover { color: var(--danger, #ff6b6b); }
 .row .t b { display: block; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row .t small { display: block; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row mark { background: rgba(255, 255, 255, .85); color: #000; border-radius: 2px; }
@@ -580,3 +583,8 @@ textarea.text-in { resize: vertical; min-height: 64px; font-family: var(--font-m
 .check-row.bad .check-mark { color: #f87171; }
 .check-fix { margin: 4px 0 0; font-size: 13px; }
 .check-row.info .check-mark { color: var(--muted); }
+
+/* Settings → Setup: install a node from the page */
+.install-form { padding: 0 18px 16px; }
+.install-form .core-form { grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); padding: 0; }
+.install-log { margin: 10px 0 0; max-height: 280px; overflow: auto; padding: 10px 12px; border-radius: 8px; background: #11161a; color: #cfe9e4; font: 12px/1.5 var(--mono, ui-monospace, monospace); white-space: pre-wrap; word-break: break-word; }

@@ -131,3 +131,33 @@ func TestSwitchPassesTheSplitAndStaysSmallWhenItCannotFit(t *testing.T) {
 		t.Fatalf("should stay small: %+v", s)
 	}
 }
+
+func TestOptionalNodeJoinsOnlyWhenUp(t *testing.T) {
+	cfg := config.Default()
+	// no laptop: the big model fits on the pc and the box alone (5.4 GPU + 14.5 + 5.5 RAM >= 19.3)
+	p := MakePlan(cfg, cfg.Big, map[string]*stats.Node{"pc": gb(16, 6), "box": gb(8, 0)})
+	if !p.Known || !p.Fits || strings.Contains(p.RPCList(), "laptop") {
+		t.Fatalf("without the laptop: %+v rpc=%s", p, p.RPCList())
+	}
+	// the laptop reports in: it joins the split
+	p = MakePlan(cfg, cfg.Big, map[string]*stats.Node{"pc": gb(16, 6), "box": gb(8, 0), "laptop": gb(8, 0)})
+	if !strings.Contains(p.RPCList(), "laptop.local:50052") {
+		t.Fatalf("laptop up but not used: %s", p.RPCList())
+	}
+	// a required node with unknown memory still makes the plan a guess
+	p = MakePlan(cfg, cfg.Big, map[string]*stats.Node{"box": gb(8, 0)})
+	if p.Known {
+		t.Fatal("pc missing: plan cannot be known")
+	}
+}
+
+func TestRequiredAndHead(t *testing.T) {
+	cfg := config.Default()
+	if got := strings.Join(cfg.Required(cfg.Big.Needs), ","); got != "pc,box" {
+		t.Fatalf("required: %s", got)
+	}
+	cfg.Optional = []string{"box"} // the head is never optional: llama-server runs there
+	if !strings.Contains(strings.Join(cfg.Required(cfg.Small.Needs), ","), "box") {
+		t.Fatal("head must stay required")
+	}
+}

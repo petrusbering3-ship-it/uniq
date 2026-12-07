@@ -124,14 +124,15 @@ func (s *Server) generate(ctx context.Context, a *answer, req chatReq) {
 		}
 	}
 
-	ctxText, _ := memory.Context(s.Mem, 120)
+	memN, relN := s.memoryLimit()
+	ctxText, _ := memory.Context(s.Mem, memN)
 	var related []string
-	if hits, err := s.Mem.Search(last, "", memory.Note, 6); err == nil {
+	if hits, err := s.Mem.Search(last, "", memory.Note, relN); err == nil {
 		for _, h := range hits {
 			related = append(related, "- "+h.Value)
 		}
 	}
-	if s.Chats != nil {
+	if s.Chats != nil && relN > 3 {
 		for _, h := range s.Chats.Search(last, 4) {
 			if h.ChatID != req.ChatID && h.Score >= 2 {
 				related = append(related, "- from old chat \""+h.Title+"\": "+h.Snippet)

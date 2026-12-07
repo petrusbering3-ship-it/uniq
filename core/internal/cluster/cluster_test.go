@@ -196,3 +196,33 @@ func TestFailedSwitchBacksOff(t *testing.T) {
 		t.Fatalf("should retry after the back-off, tried %d", n)
 	}
 }
+
+// The cluster must run before the AI laptop exists: the laptop is optional.
+func TestRunsWithoutTheLaptop(t *testing.T) {
+	c, ex, up := setup(t)
+	ctx := context.Background()
+	up["box"] = true // laptop never comes up
+	c.Tick(ctx)
+	if s := c.Status(); s.Profile != "small" || !s.PCInWin {
+		t.Fatalf("box alone should run small: %+v", s)
+	}
+	up["pc"] = true
+	c.Tick(ctx)
+	c.Tick(ctx)
+	c.Tick(ctx)
+	if c.Status().Profile != "big" {
+		t.Fatalf("pc + box should run big without the laptop: %+v", c.Status())
+	}
+	sw := ex.switches()
+	for _, s := range sw {
+		if strings.Contains(s, "laptop") {
+			t.Fatalf("switch used the laptop: %s", s)
+		}
+	}
+	// The box alone runs the model itself (no loopback worker, which is slow and doubles
+	// the RAM). With no stats yet there is no split, but the list must still leave the laptop out.
+	if !strings.Contains(sw[0], "uniq-switch small --rpc none") ||
+		!strings.Contains(sw[len(sw)-1], "uniq-switch big --rpc pc.local:50052,pc.local:50053,127.0.0.1:50052") {
+		t.Fatalf("workers: %v", sw)
+	}
+}

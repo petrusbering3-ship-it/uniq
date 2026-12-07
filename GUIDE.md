@@ -95,3 +95,17 @@ The phone needs the Tailscale app, logged in to the same account.
 - **Model menu (tray, or the model list in the app):** pick any model, one at a time, or go back to Automatic. The list shows each model's speed once it has been used.
 - **Check:** also runs a quick speed test and shows the network delay to each node.
 - **When something breaks:** use the **Check** button first.
+
+## 6. Run Uniq on the Pi (open it from any device, even with the laptop off)
+
+On the Pi, as root (Tailscale must already be running there):
+
+```
+sudo install -m 755 uniq-core-linux-arm64 /usr/local/bin/uniq-core && sudo uniq-core pi install
+```
+
+(use `uniq-core-linux-armv6` on a 32-bit Pi OS; both are on the releases page). It makes a `uniq` user, a config with a random access token and an SSH key, a `uniq-core` service, and publishes it with Tailscale Serve on port 8443. It prints one address like `https://<pi>.ts.net:8443/#token=...`: open that on the Chromebook, phone or laptop. The part after `#` is the token, so keep the link private. If 8443 is taken by the phone relay, add `-https 8444`.
+
+**Setting up nodes from the page:** Settings → Setup shows each node's command, and under it **Install it for me**: pick the node, give its address, the user and password you made during the Debian install (and sudo, or su with the root password). The Pi logs in once, runs the node's command and streams the output. The password is used once and never saved. The Pi's own key is what the nodes trust afterwards.
+
+The laptop can manage the same Uniq: in its Settings → Connection, enter the Pi address and token.

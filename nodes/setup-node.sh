@@ -98,6 +98,13 @@ if [ "$GPU" = 1 ]; then
   done
 fi
 apt-get update -qq
+if [ "$GPU" = 1 ]; then
+  # a --gpu command run on the wrong machine would change its hostname and install a driver for nothing
+  apt-get install -y -qq pciutils >/dev/null
+  if ! lspci 2>/dev/null | grep -qi nvidia; then
+    echo "this machine has no NVIDIA GPU, but node '$NAME' is the GPU node: wrong node picked? Nothing else was changed." >&2; exit 1
+  fi
+fi
 PKGS="build-essential cmake git curl ca-certificates pkg-config libssl-dev ethtool nftables openssh-server sudo pciutils avahi-daemon libnss-mdns"
 [ "$GPU" = 1 ] && PKGS="$PKGS linux-headers-$(uname -r) nvidia-driver nvidia-cuda-toolkit nvidia-smi"
 [ "$DUAL" = 1 ] && PKGS="$PKGS os-prober"
@@ -157,7 +164,11 @@ if [ "$GPU" = 1 ] && command -v nvcc >/dev/null; then CUDA_FLAG=ON; fi
 RPC_BIN=rpc-server
 grep -q 'ggml-rpc-server' "$LL/tools/rpc/CMakeLists.txt" 2>/dev/null && RPC_BIN=ggml-rpc-server
 BUILT_REV=$(cat /var/lib/uniq/llama-rev 2>/dev/null || true)
-if [ "$BUILT_REV" != "$REV-cuda$CUDA_FLAG" ] || [ ! -x "$LL/build/bin/$RPC_BIN" ]; then
+if [ "$GPU" = 1 ] && [ "${REBOOT_NEEDED:-0}" = 1 ]; then
+  # nvcc builds for "the GPU it can see": with no driver loaded it falls back to a generic
+  # architecture, and the "already built" marker below would then keep that build forever
+  note "skipping the llama.cpp build until the NVIDIA driver is loaded: reboot, then run this script again"
+elif [ "$BUILT_REV" != "$REV-cuda$CUDA_FLAG" ] || [ ! -x "$LL/build/bin/$RPC_BIN" ]; then
   # LLAMA_OPENSSL gives llama-server HTTPS for -hf model downloads
   cmake -S "$LL" -B "$LL/build" -DCMAKE_BUILD_TYPE=Release -DGGML_RPC=ON -DGGML_CUDA="$CUDA_FLAG" -DLLAMA_OPENSSL=ON >/dev/null
   cmake --build "$LL/build" -j"$(nproc)" --target "$RPC_BIN" llama-server >/dev/null
@@ -360,7 +371,10 @@ while [ $# -gt 0 ]; do
     *) usage ;;
   esac
 done
-if [ -n "$RPC_SET" ] || [ -n "$TS_SET" ]; then
+# "--rpc none": this box runs the model alone, straight on its own CPU (no workers).
+if [ "$RPC_SET" = none ]; then
+  printf '# written by uniq-switch: model runs on this node alone\nRPC=\nTS=\n' > "/etc/uniq/split-$P.env"
+elif [ -n "$RPC_SET" ] || [ -n "$TS_SET" ]; then
   {
     echo "# written by uniq-switch from uniq-core's layer plan"
     if [ -n "$RPC_SET" ]; then echo "RPC=$RPC_SET"; fi

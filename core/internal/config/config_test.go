@@ -50,3 +50,20 @@ func TestBuiltInExtrasFollowNodes(t *testing.T) {
 		t.Fatalf("defaults keep the extras: %v", err)
 	}
 }
+
+func TestOldConfigWithoutOptionalGetsTheLaptopDefault(t *testing.T) {
+	// the Pi's uniq.json was written before "optional" existed
+	p := filepath.Join(t.TempDir(), "uniq.json")
+	os.WriteFile(p, []byte(`{"listen":"127.0.0.1:7777","token":"x"}`), 0o600)
+	c, err := Load(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !c.IsOptional("laptop") || c.IsOptional("box") {
+		t.Fatalf("optional: %v", c.Optional)
+	}
+	os.WriteFile(p, []byte(`{"listen":"127.0.0.1:7777","token":"x","optional":[]}`), 0o600)
+	if c, _ = Load(p); c.IsOptional("laptop") {
+		t.Fatal(`"optional": [] must make every node required again`)
+	}
+}

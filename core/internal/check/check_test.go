@@ -131,3 +131,23 @@ func TestBackupRow(t *testing.T) {
 		t.Fatalf("fresh: %+v", r)
 	}
 }
+
+func TestPiChecksNameThePiAndItsOwnBackup(t *testing.T) {
+	cfg := config.Default()
+	cfg.Role, cfg.BackupDir, cfg.SSHKey = "pi", "/var/lib/uniq-core/backups", ""
+	var rows []Result
+	for _, r := range laptop(context.Background(), cfg, Deps{LastBackup: time.Now().Add(-time.Hour)}) {
+		rows = append(rows, r)
+	}
+	if len(rows) != 2 || rows[0].Machine != "this Pi" || !strings.Contains(rows[0].Fix, "pi install") {
+		t.Fatalf("rows %+v", rows)
+	}
+	if !rows[1].OK || !strings.Contains(rows[1].What, "nightly backup of Uniq's data") {
+		t.Errorf("backup row %+v", rows[1])
+	}
+	// no backup yet: red, and the fix names the Pi's own log, not the laptop's phone port
+	rows = laptop(context.Background(), cfg, Deps{})
+	if rows[1].OK || !strings.Contains(rows[1].Fix, "journalctl -u uniq-core") {
+		t.Errorf("never-backed-up row %+v", rows[1])
+	}
+}

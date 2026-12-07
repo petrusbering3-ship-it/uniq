@@ -160,7 +160,11 @@ func node(ctx context.Context, cfg *config.Config, n config.Node, d Deps) []Resu
 		rs = append(rs, r)
 	}
 	setupFix := "run its command from Settings → Setup on it."
-	if err := d.Lookup(ctx, n.Host); err != nil {
+	if err := d.Lookup(ctx, n.Host); err != nil && cfg.IsOptional(n.Name) {
+		rs = append(rs, Result{Machine: n.Name, What: "optional: not on the network", OK: true, Info: true,
+			Detail: "Uniq runs without it and uses it when it is up. To add it: " + setupFix})
+		return rs
+	} else if err != nil {
 		fix := "Turn it on and check it is on the home network. Not set up yet? Then " + setupFix
 		if n.DualBoot {
 			fix = "Boot it into Debian (it may be in Windows or off). Not set up yet? Then " + setupFix
@@ -246,12 +250,16 @@ func node(ctx context.Context, cfg *config.Config, n config.Node, d Deps) []Resu
 }
 
 func laptop(ctx context.Context, cfg *config.Config, d Deps) []Result {
-	const me = "this laptop"
+	me, onPi := "this laptop", cfg.Role == "pi"
+	redo := "Run uniq.exe install again: it makes a new key."
+	if onPi {
+		me, redo = "this Pi", "Run sudo uniq-core pi install again: it makes a new key."
+	}
 	var rs []Result
 	if cfg.SSHKey == "" {
-		rs = append(rs, Result{Machine: me, What: "SSH key", Detail: "none set", Fix: "Run uniq.exe and press Yes to install: it makes the key."})
+		rs = append(rs, Result{Machine: me, What: "SSH key", Detail: "none set", Fix: redo})
 	} else if _, err := os.Stat(cfg.SSHKey); err != nil {
-		rs = append(rs, Result{Machine: me, What: "SSH key", Detail: cfg.SSHKey + " is missing", Fix: "Run uniq.exe install again: it makes a new key. Then run each node's setup command again."})
+		rs = append(rs, Result{Machine: me, What: "SSH key", Detail: cfg.SSHKey + " is missing", Fix: redo + " Then run each node's setup command again."})
 	} else {
 		rs = append(rs, Result{Machine: me, What: "SSH key", OK: true, Detail: cfg.SSHKey})
 	}
@@ -273,7 +281,12 @@ func laptop(ctx context.Context, cfg *config.Config, d Deps) []Result {
 		}
 		rs = append(rs, r)
 	}
-	if d.Remote != "" {
+	if onPi {
+		r := backupRow(me, d.LastBackup, time.Now())
+		r.What = strings.Replace(r.What, "nightly backup on the Pi", "nightly backup of Uniq's data", 1)
+		r.Fix = "uniq-core writes it itself (the last 14, in " + cfg.BackupDir + "). On the Pi: journalctl -u uniq-core | grep backup"
+		rs = append(rs, r)
+	} else if d.Remote != "" {
 		rs = append(rs, backupRow(me, d.LastBackup, time.Now()))
 	}
 	return rs

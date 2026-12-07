@@ -145,6 +145,11 @@ func Fetch(ctx context.Context, client *http.Client, laptop *url.URL, token, dir
 	if _, err := zip.NewReader(bytes.NewReader(b), int64(len(b))); err != nil {
 		return "", fmt.Errorf("not a zip: %w", err)
 	}
+	return save(dir, b, now)
+}
+
+// save writes one backup zip into dir and drops all but the newest Keep.
+func save(dir string, b []byte, now time.Time) (string, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
 	}
@@ -161,6 +166,33 @@ func Fetch(ctx context.Context, client *http.Client, laptop *url.URL, token, dir
 		all = all[1:]
 	}
 	return name, nil
+}
+
+// WriteLocal zips dataDir into dir (uniq-core on the Pi backs up its own data).
+func WriteLocal(dataDir, dir string, now time.Time) (string, error) {
+	var buf bytes.Buffer
+	if _, err := Zip(dataDir, &buf); err != nil {
+		return "", err
+	}
+	return save(dir, buf.Bytes(), now)
+}
+
+// LocalLoop writes a local backup every Every when the newest one is older than Age.
+func LocalLoop(ctx context.Context, dataDir, dir string) {
+	for {
+		if time.Since(Newest(dir)) > Age {
+			if name, err := WriteLocal(dataDir, dir, time.Now()); err != nil {
+				log.Printf("backup: %v (trying again in an hour)", err)
+			} else {
+				log.Printf("backup: saved %s", name)
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(Every):
+		}
+	}
 }
 
 // Loop runs on the Pi: every hour, fetch if the newest copy is older than Age.

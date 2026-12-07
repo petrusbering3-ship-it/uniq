@@ -84,3 +84,27 @@ func TestRestoreIgnoresPaths(t *testing.T) {
 		t.Fatal("a zip with only a path outside the folder should restore nothing")
 	}
 }
+
+func TestLocalBackupKeepsTheLast14(t *testing.T) {
+	data, dir := t.TempDir(), filepath.Join(t.TempDir(), "backups")
+	os.WriteFile(filepath.Join(data, "memory.json"), []byte(`{"a":1}`), 0o600)
+	base := time.Date(2026, 12, 1, 3, 0, 0, 0, time.UTC)
+	var last string
+	for i := 0; i < Keep+3; i++ {
+		name, err := WriteLocal(data, dir, base.Add(time.Duration(i)*24*time.Hour))
+		if err != nil {
+			t.Fatal(err)
+		}
+		last = name
+	}
+	if n := len(list(dir)); n != Keep {
+		t.Fatalf("%d backups kept, want %d", n, Keep)
+	}
+	restored := t.TempDir()
+	if got, err := Restore(last, restored); err != nil || len(got) != 1 {
+		t.Fatalf("restore: %v %v", got, err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(restored, "memory.json")); string(b) != `{"a":1}` {
+		t.Errorf("restored %q", b)
+	}
+}
